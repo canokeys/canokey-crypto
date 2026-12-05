@@ -138,13 +138,17 @@ static void test_ecc_verify_private_key(void **state) {
 
 static void test_ecc_get_public_key(void **state) {
   (void)state;
-  for (int i = 0; i < KEY_TYPE_PKC_END; i++) {
-    if (!IS_ECC(i)) continue;
-    ECC_TEST_PRELUDE(i);
-    uint8_t expected_pubkey[KEY_LEN];
-    memcpy(expected_pubkey, key.pub, KEY_LEN);
-    ecc_complete_key(i, &key);
-    assert_memory_equal(key.pub, expected_pubkey, KEY_LEN);
+  const key_type_t curves[] = {SECP256R1, SECP256K1, SECP384R1, SECP521R1, SM2, ED25519, X25519};
+  for (size_t i = 0; i < sizeof(curves) / sizeof(curves[0]); ++i) {
+    const key_type_t type = curves[i];
+    const size_t width = PUBLIC_KEY_LENGTH[type];
+    ecc_key_t key;
+    uint8_t expected[MAX_EC_PUBLIC_KEY];
+    assert_int_equal(ecc_generate(type, &key), 0);
+    memcpy(expected, key.pub, width);
+    memset(key.pub, 0, width);
+    assert_int_equal(ecc_complete_key(type, &key), 0);
+    assert_memory_equal(key.pub, expected, width);
   }
 }
 

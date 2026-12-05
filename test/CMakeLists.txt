@@ -9,6 +9,12 @@ add_mocked_test(25519 LINK_LIBRARIES canokey-crypto)
 add_mocked_test(rsa LINK_LIBRARIES canokey-crypto)
 add_mocked_test(sm2_ke LINK_LIBRARIES canokey-crypto)
 
+if(USE_OPENSSL_CURVE448)
+    add_executable(curve448-kat curve448_kat.c)
+    target_link_libraries(curve448-kat PRIVATE canokey-crypto)
+    add_test(NAME curve448-kat COMMAND curve448-kat)
+endif()
+
 if(TEST_WITH_MBEDCRYPTO)
     add_mocked_test(ml_kem_768 LINK_LIBRARIES canokey-crypto)
     add_mocked_test(sha3_random LINK_LIBRARIES canokey-crypto tfpsacrypto)

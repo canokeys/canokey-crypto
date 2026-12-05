@@ -46,6 +46,22 @@ Important CMake options:
 
 When `USE_MBEDCRYPTO=ON`, the `tf-psa-crypto` submodule must be present.
 
+## Ed448 and X448
+
+Use `ecc_generate` or `ecc_complete_key` for both curves. Ed448 accepts a
+57-byte seed and signs messages with `ecc_sign` (pure Ed448, empty context).
+X448 accepts a 56-byte little-endian scalar and peer key through `ecdh`.
+The default software build uses OpenSSL EVP for these primitives and requires
+OpenSSL 1.1.1 or newer. Hardware ports provide the three weak primitive
+overrides and can build with `USE_OPENSSL_CURVE448=OFF`. The standalone test
+uses the public ECC API and RFC vectors from the library's test directory.
+
+```sh
+cmake -S . -B build -DENABLE_CRYPTO_TESTS=ON
+cmake --build build --target curve448-kat
+ctest --test-dir build -R '^curve448-kat$' --output-on-failure
+```
+
 ## Post-quantum backends
 
 With `USE_MBEDCRYPTO=ON`, both ML-DSA parameter sets share a wrapper template

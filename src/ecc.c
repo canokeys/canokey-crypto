@@ -255,6 +255,7 @@ out:
 }
 #endif
 
+#ifndef CANOKEY_CRYPTO_DISABLE_MONTGOMERY
 static const K__ed25519_public_key gx = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                                          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9};
 
@@ -263,6 +264,8 @@ static void x25519_key_from_random(K__x25519_key private_key) {
   private_key[0] &= 0x7f;
   private_key[0] |= 0x40;
 }
+
+#endif
 
 void swap_big_number_endian(uint8_t buf[32]) {
   for (int i = 0; i < 16; ++i) {
@@ -277,30 +280,22 @@ int ecc_generate(key_type_t type, ecc_key_t *key) {
 
   if (IS_SHORT_WEIERSTRASS(type)) {
     return K__short_weierstrass_generate(type, key);
-  } else { // ed25519 & x25519
-    random_buffer(key->pri, PRIVATE_KEY_LENGTH[type]);
-    if (type == ED25519) {
-      K__ed25519_publickey(key->pri, key->pub);
-    } else {
-      x25519_key_from_random(key->pri);
-      K__x25519(key->pub, key->pri, gx);
-    }
-    return 0;
   }
+  random_buffer(key->pri, PRIVATE_KEY_LENGTH[type]);
+#ifndef CANOKEY_CRYPTO_DISABLE_MONTGOMERY
+  if (type == X25519) x25519_key_from_random(key->pri);
+#endif
+  return ecc_complete_key(type, key);
 }
 
 int ecc_sign(key_type_t type, const ecc_key_t *key, const uint8_t *data_or_digest, size_t len, uint8_t *sig) {
-  if (!IS_ECC(type)) return -1;
-
-  if (IS_SHORT_WEIERSTRASS(type)) {
-    return K__short_weierstrass_sign(type, key, data_or_digest, len, sig);
-  } else { // ed25519 & x25519
-    if (type == X25519) return -1;
-    K__ed25519_signature sig_buf;
-    K__ed25519_sign(data_or_digest, len, key->pri, key->pub, sig_buf);
-    memcpy(sig, sig_buf, SIGNATURE_LENGTH[ED25519]);
-    return 0;
-  }
+  if (IS_SHORT_WEIERSTRASS(type)) return K__short_weierstrass_sign(type, key, data_or_digest, len, sig);
+  if (type == ED448) return K__ed448_sign(sig, key->pri, key->pub, data_or_digest, len);
+  if (type != ED25519) return -1;
+  K__ed25519_signature sig_buf;
+  K__ed25519_sign(data_or_digest, len, key->pri, key->pub, sig_buf);
+  memcpy(sig, sig_buf, sizeof(sig_buf));
+  return 0;
 }
 
 int ed25519_randomized_sign_init(ed25519_randomized_sign_state_t *state, const ecc_key_t *key) {
@@ -329,46 +324,51 @@ int ecc_verify_private_key(key_type_t type, ecc_key_t *key) {
 
   if (IS_SHORT_WEIERSTRASS(type)) {
     return K__short_weierstrass_verify_private_key(type, key);
-  } else { // ed25519 & x25519
+  } else {
     return 1;
   }
 }
 
 int ecc_complete_key(key_type_t type, ecc_key_t *key) {
-  if (!IS_ECC(type)) return -1;
-
-  if (IS_SHORT_WEIERSTRASS(type)) {
-    return K__short_weierstrass_complete_key(type, key);
-  } else { // ed25519 & x25519
-    if (type == ED25519) {
-      K__ed25519_publickey(key->pri, key->pub);
-    } else {
-      K__x25519(key->pub, key->pri, gx);
-    }
+  if (IS_SHORT_WEIERSTRASS(type)) return K__short_weierstrass_complete_key(type, key);
+  switch (type) {
+  case ED25519:
+    K__ed25519_publickey(key->pri, key->pub);
     return 0;
+  case ED448:
+    return K__ed448_publickey(key->pub, key->pri);
+#ifndef CANOKEY_CRYPTO_DISABLE_MONTGOMERY
+  case X25519:
+    K__x25519(key->pub, key->pri, gx);
+    return 0;
+  case X448: {
+    static const uint8_t base[X448_BYTES] = {0x05};
+    return K__x448(key->pub, key->pri, base);
+  }
+#endif
+  default:
+    return -1;
   }
 }
 
 int ecdh(key_type_t type, const uint8_t *priv_key, const uint8_t *receiver_pub_key, uint8_t *out) {
-  if (!IS_ECC(type)) return -1;
+  if (IS_SHORT_WEIERSTRASS(type)) return K__short_weierstrass_ecdh(type, priv_key, receiver_pub_key, out);
+#ifndef CANOKEY_CRYPTO_DISABLE_MONTGOMERY
+  if (type == X448) return K__x448(out, priv_key, receiver_pub_key);
+  if (type != X25519) return -1;
+  uint8_t pub[sizeof(K__x25519_key)];
+  memcpy(pub, receiver_pub_key, sizeof(pub));
+  swap_big_number_endian(pub);
+  K__x25519(out, priv_key, pub);
+  swap_big_number_endian(out);
 
-  if (IS_SHORT_WEIERSTRASS(type)) {
-    return K__short_weierstrass_ecdh(type, priv_key, receiver_pub_key, out);
-  } else { // ed25519 & x25519
-    if (type == ED25519) return -1;
-    uint8_t pub[32];
-    memcpy(pub, receiver_pub_key, 32);
-    swap_big_number_endian(pub);
-    K__x25519(out, priv_key, pub);
-    swap_big_number_endian(out);
-
-    uint8_t nonzero = 0;
-    for (size_t i = 0; i < sizeof(K__x25519_key); ++i)
-      nonzero |= out[i];
-
-    // RFC 7748 permits rejecting the all-zero result to detect low-order public inputs.
-    return nonzero == 0 ? -1 : 0;
-  }
+  uint8_t nonzero = 0;
+  for (size_t i = 0; i < sizeof(K__x25519_key); ++i)
+    nonzero |= out[i];
+  return nonzero == 0 ? -1 : 0;
+#else
+  return -1;
+#endif
 }
 
 size_t ecdsa_sig2ansi(uint8_t key_len, const uint8_t *input, uint8_t *output) {

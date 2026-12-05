@@ -20,7 +20,7 @@ extern const uint8_t SM2_ID_DEFAULT[];
 void swap_big_number_endian(uint8_t buf[32]);
 
 /**
- * Generate an ECDSA key pair
+ * Generate an ECC key pair
  *
  * @param type      ECC algorithm
  * @param key       Pointer to the generated key
@@ -54,7 +54,7 @@ int ecc_complete_key(key_type_t type, ecc_key_t *key);
  *
  * @param type           ECC algorithm
  * @param key            Pointer to the key
- * @param data_or_digest The data (for ED25519) or the digest (for other algorithms)
+ * @param data_or_digest The data (for Ed25519 or Ed448) or the digest (for other algorithms)
  * @param sig            The output buffer
  *
  * @return 0: Success, -1: Error
@@ -103,9 +103,17 @@ int sm2_z(const uint8_t *id, const ecc_key_t *key, uint8_t *z);
  * @param receiver_pub_key  The receiver's public key P
  * @param out               s*P
  *
- * @return 0: Success, -1: Error or an all-zero X25519 shared secret
+ * @return 0: Success, -1: Error or an all-zero X25519 or X448 shared secret
  */
 int ecdh(key_type_t type, const uint8_t *priv_key, const uint8_t *receiver_pub_key, uint8_t *out);
+
+/* Platform overrides for RFC 8032 pure Ed448 with empty context and RFC 7748 X448.
+ * Buffers are disjoint. X448 consumes and returns little-endian octet strings.
+ * On success return 0. An all-zero X448 shared secret is an error. */
+int K__ed448_publickey(uint8_t *out, const uint8_t *seed);
+int K__ed448_sign(uint8_t *out, const uint8_t *seed, const uint8_t *public_key,
+                  const uint8_t *message, size_t length);
+int K__x448(uint8_t *out, const uint8_t *scalar, const uint8_t *peer);
 
 // Below types and functions should not be used in canokey-core
 
@@ -139,16 +147,6 @@ int K__short_weierstrass_verify_private_key(const key_type_t type, const ecc_key
  */
 int K__short_weierstrass_complete_key(key_type_t type, ecc_key_t *key);
 
-/**
- * Sign the given data or digest
- *
- * @param type           ECC algorithm
- * @param key            Pointer to the key
- * @param data_or_digest The data (for ED25519) or the digest (for other algorithms)
- * @param sig            The output buffer
- *
- * @return 0: Success, -1: Error
- */
 /** Optional caller scratch, disjoint from key/input/output. The fallback uses
  * the ordinary primitive; ports may use the scratch to reduce stack pressure. */
 int K__short_weierstrass_sign_with_scratch(key_type_t type, const ecc_key_t *key,
