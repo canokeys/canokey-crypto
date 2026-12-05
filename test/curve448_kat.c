@@ -6,7 +6,7 @@
 
 int main(void) {
   ecc_key_t key = {0};
-  uint8_t result[ED448_SIGNATURE_BYTES];
+  uint8_t result[sizeof(signature)];
   memcpy(key.pri, seed, sizeof(seed));
   if (ecc_complete_key(ED448, &key) || memcmp(key.pub, public_ed, sizeof(public_ed)) ||
       ecc_sign(ED448, &key, (const uint8_t *)"", 0, result) || memcmp(result, signature, sizeof(signature))) {
@@ -14,7 +14,7 @@ int main(void) {
     return 1;
   }
   memcpy(key.pri, scalar, sizeof(scalar));
-  const uint8_t zero[X448_BYTES] = {0};
+  const uint8_t zero[sizeof(peer)] = {0};
   if (ecc_complete_key(X448, &key) || memcmp(key.pub, public_x, sizeof(public_x)) ||
       ecdh(X448, key.pri, peer, result) || memcmp(result, secret, sizeof(secret)) ||
       ecdh(X448, key.pri, zero, result) == 0) {

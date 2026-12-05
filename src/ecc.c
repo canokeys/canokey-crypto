@@ -342,7 +342,7 @@ int ecc_complete_key(key_type_t type, ecc_key_t *key) {
     K__x25519(key->pub, key->pri, gx);
     return 0;
   case X448: {
-    static const uint8_t base[X448_BYTES] = {0x05};
+    static const uint8_t base[56] = {0x05};
     return K__x448(key->pub, key->pri, base);
   }
 #endif
