@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 #include MLDSA_HEADER
 
+/* 44 and 65 share the 65 signing state; 87 defines its own. */
+#ifndef MLDSA_SIGN_STATE
+#define MLDSA_SIGN_STATE mldsa_sign_state_t
+#endif
+
 #include <string.h>
 
 #ifdef USE_MBEDCRYPTO
@@ -201,7 +206,7 @@ __attribute__((weak)) int MLDSA_API(sign_seed)(uint8_t *sig, size_t *sig_len, co
 #endif
 }
 
-static int mldsa_backend_sign_seed_streaming_common(uint8_t *out, size_t out_size, mldsa_sign_state_t *state,
+static int mldsa_backend_sign_seed_streaming_common(uint8_t *out, size_t out_size, MLDSA_SIGN_STATE *state,
                                                     const uint8_t *msg, size_t msg_len, const uint8_t *ctx,
                                                     size_t ctx_len, const uint8_t *tr, const uint8_t *mu,
                                                     uint8_t *hint) {
@@ -291,15 +296,15 @@ static int mldsa_backend_sign_seed_streaming_common(uint8_t *out, size_t out_siz
 #endif
 }
 
-#if MLDSA_PARAMETER_SET == 65
-__attribute__((weak)) int MLDSA_API(sign_seed_streaming)(uint8_t *out, size_t out_size, mldsa_sign_state_t *state,
+#if MLDSA_PARAMETER_SET == 65 || MLDSA_PARAMETER_SET == 87
+__attribute__((weak)) int MLDSA_API(sign_seed_streaming)(uint8_t *out, size_t out_size, MLDSA_SIGN_STATE *state,
                                                          const uint8_t *msg, size_t msg_len, const uint8_t *ctx,
                                                          size_t ctx_len, const uint8_t *tr) {
   return mldsa_backend_sign_seed_streaming_common(out, out_size, state, msg, msg_len, ctx, ctx_len, tr, NULL,
                                                   state == NULL ? NULL : state->hint);
 }
 
-__attribute__((weak)) int MLDSA_API(sign_seed_mu_streaming)(uint8_t *out, size_t out_size, mldsa_sign_state_t *state,
+__attribute__((weak)) int MLDSA_API(sign_seed_mu_streaming)(uint8_t *out, size_t out_size, MLDSA_SIGN_STATE *state,
                                                             const uint8_t mu[BACKEND_CRH_BYTES]) {
   if (state != NULL && state->phase == 0 && mu == NULL) return -1;
   return mldsa_backend_sign_seed_streaming_common(out, out_size, state, NULL, 0, NULL, 0, NULL, mu,
@@ -370,7 +375,7 @@ __attribute__((weak)) int MLDSA_API(keygen_streaming)(uint8_t *out, size_t out_s
 #endif
 }
 
-static void mldsa_backend_sign_streaming_abort(mldsa_sign_state_t *state) {
+static void mldsa_backend_sign_streaming_abort(MLDSA_SIGN_STATE *state) {
   if (state == NULL) return;
 #ifdef USE_MBEDCRYPTO
   mldsa_stream_cache_release(mldsa_stream_cache_find(state));
@@ -389,8 +394,8 @@ __attribute__((weak)) void MLDSA_API(keygen_streaming_abort)(mldsa_keygen_state_
 #endif
 }
 
-#if MLDSA_PARAMETER_SET == 65
-__attribute__((weak)) void ml_dsa_65_sign_streaming_abort(mldsa_sign_state_t *state) {
+#if MLDSA_PARAMETER_SET == 65 || MLDSA_PARAMETER_SET == 87
+__attribute__((weak)) void MLDSA_API(sign_streaming_abort)(MLDSA_SIGN_STATE *state) {
   mldsa_backend_sign_streaming_abort(state);
 }
 #endif

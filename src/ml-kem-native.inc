@@ -35,13 +35,10 @@
 
 #endif
 
-__attribute__((weak)) int MLKEM_API(keygen)(uint8_t *ek, uint8_t *dk, const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES]) {
-  if (ek == NULL) return -1;
-  return MLKEM_API(keygen_optional_pk)(ek, dk, seed);
-}
-
-__attribute__((weak)) int MLKEM_API(keygen_optional_pk)(uint8_t *ek, uint8_t *dk,
-                                                        const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES]) {
+/* MLKEM_SEED_API_ONLY omits the callback-source and optional-public-key
+ * forms, which only the 512 and 768 firmware paths use, and makes
+ * decaps_seed derive the public key internally. */
+static int mlkem_backend_keygen(uint8_t *ek, uint8_t *dk, const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES]) {
 #ifdef USE_MBEDCRYPTO
   uint8_t *ek_buf = ek;
   uint8_t local_seed[MLKEM_KEYGEN_SEED_BYTES];
@@ -69,6 +66,25 @@ __attribute__((weak)) int MLKEM_API(keygen_optional_pk)(uint8_t *ek, uint8_t *dk
 #endif
 }
 
+/* Full builds keep dispatching through the weak keygen_optional_pk so a
+ * platform override of it also serves the other fallbacks. */
+#ifdef MLKEM_SEED_API_ONLY
+#define MLKEM_KEYGEN_OPTIONAL_PK mlkem_backend_keygen
+#else
+#define MLKEM_KEYGEN_OPTIONAL_PK MLKEM_API(keygen_optional_pk)
+#endif
+
+__attribute__((weak)) int MLKEM_API(keygen)(uint8_t *ek, uint8_t *dk, const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES]) {
+  if (ek == NULL) return -1;
+  return MLKEM_KEYGEN_OPTIONAL_PK(ek, dk, seed);
+}
+
+#ifndef MLKEM_SEED_API_ONLY
+__attribute__((weak)) int MLKEM_API(keygen_optional_pk)(uint8_t *ek, uint8_t *dk,
+                                                        const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES]) {
+  return mlkem_backend_keygen(ek, dk, seed);
+}
+
 __attribute__((weak)) int
 MLKEM_API(keygen_to_source)(uint8_t *ek, int (*write_dk)(void *ctx, size_t offset, const uint8_t *buf, size_t len),
                             void *dk_ctx, const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES]) {
@@ -81,7 +97,7 @@ MLKEM_API(keygen_to_source)(uint8_t *ek, int (*write_dk)(void *ctx, size_t offse
   dk = mbedtls_calloc(1, MLKEM_SECRET_KEY_BYTES);
   if (dk == NULL) return -1;
 
-  ret = MLKEM_API(keygen_optional_pk)(ek, dk, seed);
+  ret = MLKEM_KEYGEN_OPTIONAL_PK(ek, dk, seed);
   for (size_t offset = 0; ret == 0 && offset < MLKEM_SECRET_KEY_BYTES;) {
     const size_t remaining = MLKEM_SECRET_KEY_BYTES - offset;
     const size_t len = remaining < 384 ? remaining : 384;
@@ -100,6 +116,7 @@ MLKEM_API(keygen_to_source)(uint8_t *ek, int (*write_dk)(void *ctx, size_t offse
   return -1;
 #endif
 }
+#endif
 
 __attribute__((weak)) int MLKEM_API(encaps)(uint8_t *ct, uint8_t ss[MLKEM_SHARED_KEY_BYTES], const uint8_t *ek,
                                             const uint8_t coins[MLKEM_ENCAPS_SEED_BYTES]) {
@@ -146,7 +163,7 @@ __attribute__((weak)) int MLKEM_API(seed_to_public)(uint8_t ek[MLKEM_PUBLIC_KEY_
   if (ek == NULL || seed == NULL) return -1;
   dk = mbedtls_calloc(1, MLKEM_SECRET_KEY_BYTES);
   if (dk == NULL) return -1;
-  ret = MLKEM_API(keygen_optional_pk)(ek, dk, seed);
+  ret = MLKEM_KEYGEN_OPTIONAL_PK(ek, dk, seed);
   mbedtls_platform_zeroize(dk, MLKEM_SECRET_KEY_BYTES);
   mbedtls_free(dk);
   return ret == 0 ? 0 : -1;
@@ -157,18 +174,27 @@ __attribute__((weak)) int MLKEM_API(seed_to_public)(uint8_t ek[MLKEM_PUBLIC_KEY_
 #endif
 }
 
+#ifdef MLKEM_SEED_API_ONLY
+__attribute__((weak)) int MLKEM_API(decaps_seed)(uint8_t ss[MLKEM_SHARED_KEY_BYTES],
+                                                 const uint8_t ct[MLKEM_CIPHERTEXT_BYTES],
+                                                 const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES]) {
+  uint8_t *ek_scratch = NULL;
+#else
 __attribute__((weak)) int MLKEM_API(decaps_seed)(uint8_t ss[MLKEM_SHARED_KEY_BYTES],
                                                  const uint8_t ct[MLKEM_CIPHERTEXT_BYTES],
                                                  const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES],
                                                  uint8_t ek_scratch[MLKEM_PUBLIC_KEY_BYTES]) {
+  if (ek_scratch == NULL) return -1;
+#endif
 #ifdef USE_MBEDCRYPTO
   uint8_t *dk;
   int ret;
 
-  if (ss == NULL || ct == NULL || seed == NULL || ek_scratch == NULL) return -1;
+  if (ss == NULL || ct == NULL || seed == NULL) return -1;
   dk = mbedtls_calloc(1, MLKEM_SECRET_KEY_BYTES);
   if (dk == NULL) return -1;
-  ret = MLKEM_API(keygen_optional_pk)(ek_scratch, dk, seed);
+  /* A NULL encapsulation key makes the helper use temporary storage. */
+  ret = MLKEM_KEYGEN_OPTIONAL_PK(ek_scratch, dk, seed);
   if (ret == 0) ret = MLKEM_API(decaps)(ss, ct, dk);
   mbedtls_platform_zeroize(dk, MLKEM_SECRET_KEY_BYTES);
   mbedtls_free(dk);
@@ -182,6 +208,7 @@ __attribute__((weak)) int MLKEM_API(decaps_seed)(uint8_t ss[MLKEM_SHARED_KEY_BYT
 #endif
 }
 
+#ifndef MLKEM_SEED_API_ONLY
 __attribute__((weak)) int
 MLKEM_API(decaps_key_from_source)(uint8_t ss[MLKEM_SHARED_KEY_BYTES], const uint8_t ct[MLKEM_CIPHERTEXT_BYTES],
                                   int (*read_dk)(void *ctx, size_t offset, uint8_t *buf, size_t len), void *dk_ctx) {
@@ -210,3 +237,4 @@ MLKEM_API(decaps_key_from_source)(uint8_t ss[MLKEM_SHARED_KEY_BYTES], const uint
   return -1;
 #endif
 }
+#endif

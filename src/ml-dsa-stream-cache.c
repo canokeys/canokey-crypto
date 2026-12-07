@@ -6,7 +6,7 @@
 #define MLDSA_STREAM_CACHE_SLOTS 2
 static mldsa_stream_cache_t stream_cache[MLDSA_STREAM_CACHE_SLOTS];
 
-mldsa_stream_cache_t *mldsa_stream_cache_acquire(const mldsa_sign_state_t *state) {
+mldsa_stream_cache_t *mldsa_stream_cache_acquire(const void *state) {
   mldsa_stream_cache_t *free_slot = NULL;
   for (size_t i = 0; i < MLDSA_STREAM_CACHE_SLOTS; ++i) {
     if (stream_cache[i].owner == state) return &stream_cache[i];
@@ -15,7 +15,7 @@ mldsa_stream_cache_t *mldsa_stream_cache_acquire(const mldsa_sign_state_t *state
   return free_slot;
 }
 
-mldsa_stream_cache_t *mldsa_stream_cache_find(const mldsa_sign_state_t *state) {
+mldsa_stream_cache_t *mldsa_stream_cache_find(const void *state) {
   for (size_t i = 0; i < MLDSA_STREAM_CACHE_SLOTS; ++i) {
     if (stream_cache[i].owner == state) return &stream_cache[i];
   }
