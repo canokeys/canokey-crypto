@@ -53,7 +53,8 @@ int ecc_complete_key(key_type_t type, ecc_key_t *key);
  * Sign the given data or digest
  *
  * @param type           ECC algorithm
- * @param key            Pointer to the key
+ * @param key            Pointer to the key. For EdDSA, pub must match pri
+ *                       as produced by ecc_complete_key().
  * @param data_or_digest The data (for Ed25519 or Ed448) or the digest (for other algorithms)
  * @param sig            The output buffer
  *
@@ -108,7 +109,8 @@ int sm2_z(const uint8_t *id, const ecc_key_t *key, uint8_t *z);
 int ecdh(key_type_t type, const uint8_t *priv_key, const uint8_t *receiver_pub_key, uint8_t *out);
 
 /* Platform overrides for RFC 8032 pure Ed448 with empty context and RFC 7748 X448.
- * Buffers are disjoint. X448 consumes and returns little-endian octet strings.
+ * Buffers are disjoint. The Ed448 public key must match the supplied seed.
+ * X448 consumes and returns little-endian octet strings.
  * On success return 0. An all-zero X448 shared secret is an error. */
 int K__ed448_publickey(uint8_t *out, const uint8_t *seed);
 int K__ed448_sign(uint8_t *out, const uint8_t *seed, const uint8_t *public_key,

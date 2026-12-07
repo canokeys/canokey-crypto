@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
+#include "curve448_vectors.h"
 #include <ecc.h>
 #include <stdio.h>
 #include <string.h>
-#include "curve448_vectors.h"
 
 int main(void) {
   ecc_key_t key = {0};
   uint8_t result[sizeof(signature)];
-  memcpy(key.pri, seed, sizeof(seed));
-  if (ecc_complete_key(ED448, &key) || memcmp(key.pub, public_ed, sizeof(public_ed)) ||
-      ecc_sign(ED448, &key, (const uint8_t *)"", 0, result) || memcmp(result, signature, sizeof(signature))) {
+  if (ed448_check_vector(seed, public_ed, NULL, 0, signature) ||
+      ed448_check_vector(ed448_short_seed, ed448_short_public, ed448_short_message, sizeof(ed448_short_message),
+                         ed448_short_signature) ||
+      ed448_check_vector(ed448_long_seed, ed448_long_public, ed448_long_message, sizeof(ed448_long_message),
+                         ed448_long_signature)) {
     fputs("RFC 8032 Ed448 public key or signature mismatch\n", stderr);
     return 1;
   }
