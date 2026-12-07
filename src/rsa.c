@@ -81,14 +81,30 @@ static int pkcs1_v15_add_padding(const void *in, uint16_t in_len, uint8_t *out, 
 }
 
 static int pkcs1_v15_remove_padding(const uint8_t *in, uint16_t in_len, uint8_t *out) {
-  if (in_len < 11) return -1;
-  if (in[0] != 0x00 || in[1] != 0x02) return -1;
-  uint16_t i;
-  for (i = 2; i < in_len; ++i)
-    if (in[i] == 0x00) break;
-  if (i == in_len || i - 2 < 8) return -1;
-  memmove(out, in + i + 1, in_len - (i + 1));
-  return in_len - (i + 1);
+  enum { HEADER_LEN = 2, MIN_PADDING_LEN = 8 };
+  if (in_len < HEADER_LEN + MIN_PADDING_LEN + 1) return -1;
+
+  // RFC 8017 §7.2.2 encodes 0x00 || 0x02 || nonzero padding || 0x00 || message.
+  // Volatile reads require the scan to read every byte, even after the separator.
+  const volatile uint8_t *const encoded = in;
+  const uint32_t invalid_header = encoded[0] | (encoded[1] ^ 0x02u);
+  uint32_t before_separator = 1;
+  uint32_t padding_len = 0;
+  for (uint32_t i = HEADER_LEN; i < in_len; ++i) {
+    // The sum crosses 256 exactly when the input byte is nonzero.
+    const uint32_t nonzero = (encoded[i] + 0xFFu) >> 8;
+    before_separator &= nonzero;
+    padding_len += before_separator;
+  }
+  const uint32_t padding_underflow = (uint32_t)(padding_len - MIN_PADDING_LEN) >> 31;
+  // Materialize one result before branching on padding validity.
+  const volatile uint32_t invalid = invalid_header | before_separator | padding_underflow;
+  if (invalid != 0) return -1;
+
+  const uint32_t message_offset = HEADER_LEN + padding_len + 1;
+  const uint32_t message_len = in_len - message_offset;
+  memmove(out, in + message_offset, message_len);
+  return message_len;
 }
 
 __attribute__((weak)) int rsa_generate_key(rsa_key_t *key, uint16_t nbits) {
