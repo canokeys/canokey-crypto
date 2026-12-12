@@ -108,6 +108,7 @@ static void keccak_squeeze_internal(sha3_ctx_t *ctx, uint8_t *out, size_t out_le
 }
 
 static void keccak_finalize_hash(sha3_ctx_t *ctx, uint8_t pad_byte, uint8_t *result) {
+  if (ctx->block_size == 0) return;
   if (!(ctx->rest & SPONGE_FINALIZED)) keccak_pad(ctx, pad_byte);
   unsigned digest_len = (200 - ctx->block_size) / 2;
   keccak_squeeze_internal(ctx, result, digest_len);
@@ -144,12 +145,14 @@ __attribute__((weak)) void keccak_finalize(sha3_ctx_t *ctx, uint8_t *result) {
 }
 
 __attribute__((weak)) void shake_finalize(sha3_ctx_t *ctx) {
+  if (ctx->block_size == 0) return;
   if (!(ctx->rest & SPONGE_FINALIZED)) keccak_pad(ctx, 0x1F);
 }
 
 /* ---------- Squeeze ---------- */
 
 __attribute__((weak)) void shake_squeeze(sha3_ctx_t *ctx, uint8_t *out, size_t out_len) {
+  if (ctx->block_size == 0) return;
   if (!(ctx->rest & SPONGE_FINALIZED)) keccak_pad(ctx, 0x1F);
   keccak_squeeze_internal(ctx, out, out_len);
 }

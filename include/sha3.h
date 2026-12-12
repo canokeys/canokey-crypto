@@ -81,6 +81,8 @@ void keccak_update(SHA3_CTX_T *ctx, const uint8_t *msg, size_t size);
 #define shake_update keccak_update
 
 /* ----- Finalize (fixed-length digest) ----- */
+/* Finalization clears the context. Initialize it before computing another digest.
+ * A zeroed context leaves the result untouched. */
 void sha3_finalize(SHA3_CTX_T *ctx, uint8_t *result);   /* pad 0x06 */
 void keccak_finalize(SHA3_CTX_T *ctx, uint8_t *result); /* pad 0x01 */
 
