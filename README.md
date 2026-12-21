@@ -20,6 +20,14 @@ cmake -S . -B build
 cmake --build build
 ```
 
+Build outside the source tree. CMake copies TF-PSA-Crypto into
+`_deps/tf-psa-crypto-src` under the build directory and applies the Ed25519
+patch there. Reconfiguration replaces this generated copy. The original
+submodule stays untouched, including any patch applied by an older build.
+
+For the [Rust provider example](rust/crypto-native/examples/interop.rs),
+follow the [standalone host check](rust/README.md#standalone-host-check).
+
 A platform build can set `USE_MBEDCRYPTO=OFF` to omit TF-PSA-Crypto and the
 software PQ backends. `USE_OPENSSL_CURVE448` defaults to the value of
 `USE_MBEDCRYPTO` and controls the software Ed448 and X448 backends.

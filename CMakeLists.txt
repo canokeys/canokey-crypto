@@ -15,39 +15,31 @@ if(USE_MBEDCRYPTO OR (ENABLE_CRYPTO_TESTS AND TEST_WITH_MBEDCRYPTO))
     set(USE_SHARED_TF_PSA_CRYPTO_LIBRARY OFF CACHE BOOL "")
     set(ENABLE_PROGRAMS OFF CACHE BOOL "")
     set(ENABLE_TESTING OFF CACHE BOOL "")
-    # Patch tf-psa-crypto with Ed25519 Edwards curve support. Require exact
-    # context and check both directions so a stale or partially applied patch
-    # fails configuration without creating .rej files.
-    execute_process(
-        COMMAND ${GIT_EXECUTABLE} apply --check ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto-ed25519.patch
-        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto
-        RESULT_VARIABLE ED25519_PATCH_CAN_APPLY
-        OUTPUT_QUIET
-        ERROR_QUIET
-    )
-    if(ED25519_PATCH_CAN_APPLY EQUAL 0)
-        execute_process(
-            COMMAND ${GIT_EXECUTABLE} apply ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto-ed25519.patch
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto
-            RESULT_VARIABLE ED25519_PATCH_RESULT
-        )
-        if(NOT ED25519_PATCH_RESULT EQUAL 0)
-            message(FATAL_ERROR "Failed to apply tf-psa-crypto Ed25519 patch")
-        endif()
-    else()
-        execute_process(
-            COMMAND ${GIT_EXECUTABLE} apply --reverse --check ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto-ed25519.patch
-            WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto
-            RESULT_VARIABLE ED25519_PATCH_IS_APPLIED
-            OUTPUT_QUIET
-            ERROR_QUIET
-        )
-        if(NOT ED25519_PATCH_IS_APPLIED EQUAL 0)
-            message(FATAL_ERROR "tf-psa-crypto Ed25519 patch does not apply cleanly")
+    # The Ed25519 extension belongs to this build, never to the pinned checkout.
+    # All consumers, including callers of private ECP APIs, need the same headers.
+    set(psa_source "${CMAKE_CURRENT_BINARY_DIR}/_deps/tf-psa-crypto-src")
+    set(psa_patch "${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto-ed25519.patch")
+    file(GLOB_RECURSE psa_inputs CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto/*")
+    list(FILTER psa_inputs EXCLUDE REGEX "/([.]git|__pycache__)(/|$)")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${psa_patch}" ${psa_inputs})
+    file(REMOVE_RECURSE "${psa_source}")
+    file(COPY "${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto/" DESTINATION "${psa_source}"
+         PATTERN ".git" EXCLUDE PATTERN "__pycache__" EXCLUDE)
+    # A build directory inside the parent Git tree must not resolve patch paths
+    # against that repository. Accept checkouts patched by older builds too.
+    set(apply "${CMAKE_COMMAND}" -E env "GIT_CEILING_DIRECTORIES=${CMAKE_CURRENT_BINARY_DIR}/_deps"
+              "${GIT_EXECUTABLE}" apply)
+    execute_process(COMMAND ${apply} --reverse --check "${psa_patch}"
+        WORKING_DIRECTORY "${psa_source}" RESULT_VARIABLE patched ERROR_QUIET)
+    if(NOT patched EQUAL 0)
+        execute_process(COMMAND ${apply} "${psa_patch}"
+            WORKING_DIRECTORY "${psa_source}" RESULT_VARIABLE patch_result)
+        if(NOT patch_result EQUAL 0)
+            message(FATAL_ERROR "Failed to apply the TF-PSA Ed25519 patch in ${psa_source}")
         endif()
     endif()
     add_definitions(-DMBEDTLS_ECP_DP_ED25519_ENABLED)
-    add_subdirectory(tf-psa-crypto)
+    add_subdirectory("${psa_source}" tf-psa-crypto)
 endif()
 
 file(GLOB SRC src/*.c)
@@ -65,9 +57,9 @@ if(USE_MBEDCRYPTO)
     target_link_libraries(canokey-crypto tfpsacrypto)
     target_include_directories(
         canokey-crypto
-        PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto/include
-        PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto/drivers/builtin/include
-        PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tf-psa-crypto/drivers/pqcp/mldsa-native/mldsa
+        PUBLIC ${psa_source}/include
+        PUBLIC ${psa_source}/drivers/builtin/include
+        PRIVATE ${psa_source}/drivers/pqcp/mldsa-native/mldsa
         PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/mlkem-native/mlkem
     )
 endif()
