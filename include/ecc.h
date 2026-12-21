@@ -117,6 +117,26 @@ int K__ed448_sign(uint8_t *out, const uint8_t *seed, const uint8_t *public_key,
                   const uint8_t *message, size_t length);
 int K__x448(uint8_t *out, const uint8_t *scalar, const uint8_t *peer);
 
+// Return 1 for a valid big-endian scalar in the private slot.
+int32_t secp256k1_scalar_valid(const ecc_key_t *key);
+// Generate into key. If out is non-null, reserve the full public width.
+int32_t ecc_generate_bytes(uint8_t alg, ecc_key_t *key, uint8_t *out);
+
+/* Byte selectors keep the FFI independent of the target's C enum size.
+ * Material starts with ecc_key_t. Any trailing signing workspace starts
+ * at the next 4-byte boundary and must be word aligned. Other buffers are
+ * disjoint. Weierstrass agreement requires capacity for both coordinates
+ * and returns the width of the first coordinate. Return the output length
+ * on success and -1 on failure. Complete or validate private inputs before
+ * use. The caller clears the material and scratch when finished.
+ * X25519 private scalars retain native big-endian storage. Public keys,
+ * peers and shared secrets use RFC 7748 little-endian encoding. */
+int32_t ecc_public_bytes(uint8_t alg, ecc_key_t *key, uint8_t *out, size_t capacity);
+int32_t ecc_sign_bytes(uint8_t alg, ecc_key_t *key, size_t material_bytes, const uint8_t *input, size_t length,
+                       uint8_t *out, size_t capacity);
+int32_t ecc_agree_bytes(uint8_t alg, const ecc_key_t *key, const uint8_t *peer, size_t length, uint8_t *out,
+                        size_t capacity);
+
 // Below types and functions should not be used in canokey-core
 
 /**

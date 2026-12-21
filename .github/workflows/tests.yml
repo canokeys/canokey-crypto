@@ -9,7 +9,7 @@ jobs:
     - name: Package Install
       run: |
         sudo apt update
-        sudo apt install gcc g++ cmake ninja-build libssl-dev libcmocka-dev python3-jinja2 python3-jsonschema lcov
+        sudo apt install gcc g++ cmake ninja-build libssl-dev libcmocka-dev python3-jinja2 python3-jsonschema python3-cryptography lcov
 
     - name: Check out code
       uses: actions/checkout@v7
@@ -20,6 +20,11 @@ jobs:
       continue-on-error: true
       run: |
         find src include -name '*.c' -o -name '*.h' | xargs clang-format --dry-run --Werror
+
+    - name: Standalone Rust consumer
+      run: |
+        cmake -S rust -B build/rust-host -G Ninja -DCMAKE_BUILD_TYPE=Release -DPython3_EXECUTABLE=/usr/bin/python3
+        cmake --build build/rust-host --target interop
 
     - name: Build for Test
       run: |

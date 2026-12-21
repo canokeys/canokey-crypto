@@ -1,0 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
+[workspace]
+members = ["crypto-api", "crypto-native"]
+resolver = "3"

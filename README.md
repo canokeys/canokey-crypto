@@ -4,6 +4,9 @@ CanoKey's C cryptography library exposes public APIs in [include/](include/).
 It provides symmetric ciphers, RSA, elliptic-curve cryptography, ML-DSA,
 ML-KEM, hashes, HMAC, and secure zeroization.
 
+The [Rust interface](rust/README.md) provides optional `no_std` capability
+traits and a native provider. The executable selects and links the C backend.
+
 ## Build and test
 
 Initialize the recursive submodules from the library checkout, then build with

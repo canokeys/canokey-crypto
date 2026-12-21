@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: Apache-2.0
+[package]
+name = "canokey-crypto-native"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+publish = false
+
+[dependencies]
+canokey-crypto-api = { path = "../crypto-api" }
+
+[features]
+default = []
+sha256 = []
+sha512 = []
+hmac-sha1 = []
+hmac-sha256 = []
+hmac-sha512 = []
+keccak = []
+ecc-workspace = []
+secp256k1 = []
+ed25519 = []
+x25519 = []
+
+[[example]]
+name = "interop"
+required-features = ["sha256", "sha512", "keccak", "hmac-sha1", "hmac-sha256", "hmac-sha512", "secp256k1", "ed25519", "x25519"]

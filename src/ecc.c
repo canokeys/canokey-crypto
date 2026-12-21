@@ -371,6 +371,61 @@ int ecdh(key_type_t type, const uint8_t *priv_key, const uint8_t *receiver_pub_k
 #endif
 }
 
+int32_t secp256k1_scalar_valid(const ecc_key_t *key) { return K__short_weierstrass_verify_private_key(SECP256K1, key); }
+
+// The caller has completed the key and reserved its full public width.
+static int32_t ecc_export_public(uint8_t alg, const ecc_key_t *key, uint8_t *out) {
+  memcpy(out, key->pub, PUBLIC_KEY_LENGTH[alg]);
+#ifndef CANOKEY_CRYPTO_DISABLE_MONTGOMERY
+  if (alg == X25519) swap_big_number_endian(out);
+#endif
+  return PUBLIC_KEY_LENGTH[alg];
+}
+
+int32_t ecc_generate_bytes(uint8_t alg, ecc_key_t *key, uint8_t *out) {
+  if (ecc_generate(alg, key) != 0) return -1;
+  return out ? ecc_export_public(alg, key, out) : 0;
+}
+
+int32_t ecc_public_bytes(uint8_t alg, ecc_key_t *key, uint8_t *out, size_t capacity) {
+  if (!IS_ECC(alg) || capacity < PUBLIC_KEY_LENGTH[alg] || ecc_complete_key(alg, key) != 0) return -1;
+  return ecc_export_public(alg, key, out);
+}
+
+// Keep message signing temporaries out of the Weierstrass stack frame.
+static __attribute__((noinline)) int32_t eddsa_message_sign(uint8_t alg, ecc_key_t *key, const uint8_t *message,
+                                                            size_t length, uint8_t *out) {
+  if (ecc_complete_key(alg, key) != 0 || ecc_sign(alg, key, message, length, out) != 0) return -1;
+  return SIGNATURE_LENGTH[alg];
+}
+
+int32_t ecc_sign_bytes(uint8_t alg, ecc_key_t *key, size_t material_bytes, const uint8_t *input, size_t length,
+                       uint8_t *out, size_t capacity) {
+  if (alg >= KEY_TYPE_PKC_END || material_bytes < sizeof(*key) || capacity < SIGNATURE_LENGTH[alg]) return -1;
+  if (alg == ED25519 || alg == ED448) return eddsa_message_sign(alg, key, input, length, out);
+  if (!IS_SHORT_WEIERSTRASS(alg) || length != PRIVATE_KEY_LENGTH[alg]) return -1;
+  enum { SCRATCH_OFFSET = (sizeof(ecc_key_t) + sizeof(uint32_t) - 1) & ~(sizeof(uint32_t) - 1) };
+  int status;
+  if (material_bytes == sizeof(*key)) {
+    status = ecc_sign(alg, key, input, length, out);
+  } else {
+    if (material_bytes <= SCRATCH_OFFSET) return -1;
+    uint8_t *scratch = (uint8_t *)key + SCRATCH_OFFSET;
+    status =
+        K__short_weierstrass_sign_with_scratch(alg, key, input, length, out, scratch, material_bytes - SCRATCH_OFFSET);
+  }
+  return status == 0 ? (int32_t)SIGNATURE_LENGTH[alg] : -1;
+}
+
+int32_t ecc_agree_bytes(uint8_t alg, const ecc_key_t *key, const uint8_t *peer, size_t length, uint8_t *out,
+                        size_t capacity) {
+  // The dispatcher rejects unsupported selectors. Weierstrass writes X || Y.
+  if (alg >= KEY_TYPE_PKC_END || length != PUBLIC_KEY_LENGTH[alg] || capacity < length ||
+      ecdh(alg, key->pri, peer, out) != 0)
+    return -1;
+  return PRIVATE_KEY_LENGTH[alg];
+}
+
 size_t ecdsa_sig2ansi(uint8_t key_len, const uint8_t *input, uint8_t *output) {
   int leading_zero_len1 = 0;
   int leading_zero_len2 = 0;
