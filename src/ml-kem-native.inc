@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include MLKEM_HEADER
+#include <memzero.h>
 
 #ifdef USE_MBEDCRYPTO
 #include <mbedtls/platform.h>
@@ -118,13 +119,18 @@ MLKEM_API(keygen_to_source)(uint8_t *ek, int (*write_dk)(void *ctx, size_t offse
 }
 #endif
 
+static int mlkem_result(uint8_t *ss, int ret) {
+  if (ret != 0 && ss != NULL) memzero(ss, MLKEM_SHARED_KEY_BYTES);
+  return ret;
+}
+
 __attribute__((weak)) int MLKEM_API(encaps)(uint8_t *ct, uint8_t ss[MLKEM_SHARED_KEY_BYTES], const uint8_t *ek,
                                             const uint8_t coins[MLKEM_ENCAPS_SEED_BYTES]) {
 #ifdef USE_MBEDCRYPTO
   uint8_t local_coins[MLKEM_ENCAPS_SEED_BYTES];
   int ret;
 
-  if (ct == NULL || ss == NULL || ek == NULL) return -1;
+  if (ct == NULL || ss == NULL || ek == NULL) return mlkem_result(ss, -1);
   if (coins == NULL) {
     random_buffer(local_coins, sizeof(local_coins));
     coins = local_coins;
@@ -132,25 +138,23 @@ __attribute__((weak)) int MLKEM_API(encaps)(uint8_t *ct, uint8_t ss[MLKEM_SHARED
 
   ret = MLKEM_NATIVE(enc_derand)(ct, ss, ek, coins);
   mbedtls_platform_zeroize(local_coins, sizeof(local_coins));
-  return ret;
+  return mlkem_result(ss, ret);
 #else
   (void)ct;
-  (void)ss;
   (void)ek;
   (void)coins;
-  return -1;
+  return mlkem_result(ss, -1);
 #endif
 }
 
 __attribute__((weak)) int MLKEM_API(decaps)(uint8_t ss[MLKEM_SHARED_KEY_BYTES], const uint8_t *ct, const uint8_t *dk) {
 #ifdef USE_MBEDCRYPTO
-  if (ss == NULL || ct == NULL || dk == NULL) return -1;
-  return MLKEM_NATIVE(dec)(ss, ct, dk);
+  if (ss == NULL || ct == NULL || dk == NULL) return mlkem_result(ss, -1);
+  return mlkem_result(ss, MLKEM_NATIVE(dec)(ss, ct, dk));
 #else
-  (void)ss;
   (void)ct;
   (void)dk;
-  return -1;
+  return mlkem_result(ss, -1);
 #endif
 }
 
@@ -184,27 +188,26 @@ __attribute__((weak)) int MLKEM_API(decaps_seed)(uint8_t ss[MLKEM_SHARED_KEY_BYT
                                                  const uint8_t ct[MLKEM_CIPHERTEXT_BYTES],
                                                  const uint8_t seed[MLKEM_KEYGEN_SEED_BYTES],
                                                  uint8_t ek_scratch[MLKEM_PUBLIC_KEY_BYTES]) {
-  if (ek_scratch == NULL) return -1;
+  if (ek_scratch == NULL) return mlkem_result(ss, -1);
 #endif
 #ifdef USE_MBEDCRYPTO
   uint8_t *dk;
   int ret;
 
-  if (ss == NULL || ct == NULL || seed == NULL) return -1;
+  if (ss == NULL || ct == NULL || seed == NULL) return mlkem_result(ss, -1);
   dk = mbedtls_calloc(1, MLKEM_SECRET_KEY_BYTES);
-  if (dk == NULL) return -1;
+  if (dk == NULL) return mlkem_result(ss, -1);
   /* A NULL encapsulation key makes the helper use temporary storage. */
   ret = MLKEM_KEYGEN_OPTIONAL_PK(ek_scratch, dk, seed);
   if (ret == 0) ret = MLKEM_API(decaps)(ss, ct, dk);
   mbedtls_platform_zeroize(dk, MLKEM_SECRET_KEY_BYTES);
   mbedtls_free(dk);
-  return ret == 0 ? 0 : -1;
+  return mlkem_result(ss, ret == 0 ? 0 : -1);
 #else
-  (void)ss;
   (void)ct;
   (void)seed;
   (void)ek_scratch;
-  return -1;
+  return mlkem_result(ss, -1);
 #endif
 }
 
@@ -216,10 +219,10 @@ MLKEM_API(decaps_key_from_source)(uint8_t ss[MLKEM_SHARED_KEY_BYTES], const uint
   int ret;
   uint8_t *dk;
 
-  if (ss == NULL || ct == NULL || read_dk == NULL) return -1;
+  if (ss == NULL || ct == NULL || read_dk == NULL) return mlkem_result(ss, -1);
 
   dk = mbedtls_calloc(1, MLKEM_SECRET_KEY_BYTES);
-  if (dk == NULL) return -1;
+  if (dk == NULL) return mlkem_result(ss, -1);
   ret = read_dk(dk_ctx, 0, dk, MLKEM_SECRET_KEY_BYTES);
   if (ret == (int)MLKEM_SECRET_KEY_BYTES) {
     ret = MLKEM_API(decaps)(ss, ct, dk);
@@ -228,13 +231,12 @@ MLKEM_API(decaps_key_from_source)(uint8_t ss[MLKEM_SHARED_KEY_BYTES], const uint
   }
   mbedtls_platform_zeroize(dk, MLKEM_SECRET_KEY_BYTES);
   mbedtls_free(dk);
-  return ret == 0 ? 0 : -1;
+  return mlkem_result(ss, ret == 0 ? 0 : -1);
 #else
-  (void)ss;
   (void)ct;
   (void)read_dk;
   (void)dk_ctx;
-  return -1;
+  return mlkem_result(ss, -1);
 #endif
 }
 #endif

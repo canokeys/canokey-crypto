@@ -60,7 +60,6 @@ static void test_ml_kem_768_roundtrip(void **state) {
 
   assert_int_equal(ml_kem_768_decaps_seed(ss_seed, ct, keygen_seed, ek_seed), 0);
   assert_memory_equal(ss_enc, ss_seed, sizeof(ss_enc));
-  assert_memory_equal(ek, ek_seed, sizeof(ek));
 
   ct[0] ^= 0x01;
   assert_int_equal(ml_kem_768_decaps(ss_dec, ct, dk), 0);
@@ -79,12 +78,16 @@ static void test_ml_kem_768_bad_args(void **state) {
 
   assert_int_equal(ml_kem_768_keygen(NULL, dk, keygen_seed), -1);
   assert_int_equal(ml_kem_768_keygen(ek, NULL, keygen_seed), -1);
+  memset(ss, 0xA5, sizeof(ss));
   assert_int_equal(ml_kem_768_encaps(NULL, ss, ek, encaps_seed), -1);
+  assert_memory_equal(ss, (uint8_t[sizeof(ss)]){0}, sizeof(ss));
   assert_int_equal(ml_kem_768_encaps(ct, NULL, ek, encaps_seed), -1);
   assert_int_equal(ml_kem_768_encaps(ct, ss, NULL, encaps_seed), -1);
   assert_int_equal(ml_kem_768_decaps(NULL, ct, dk), -1);
   assert_int_equal(ml_kem_768_decaps(ss, NULL, dk), -1);
+  memset(ss, 0xA5, sizeof(ss));
   assert_int_equal(ml_kem_768_decaps(ss, ct, NULL), -1);
+  assert_memory_equal(ss, (uint8_t[sizeof(ss)]){0}, sizeof(ss));
   assert_int_equal(ml_kem_768_seed_to_public(NULL, keygen_seed), -1);
   assert_int_equal(ml_kem_768_seed_to_public(ek, NULL), -1);
   assert_int_equal(ml_kem_768_decaps_seed(NULL, ct, keygen_seed, ek), -1);

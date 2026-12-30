@@ -18,7 +18,7 @@ int ml_kem_768_keygen(uint8_t *ek, uint8_t *dk, const uint8_t seed[MLKEM768_KEYG
 
 /*
  * Deterministic key generation if seed is non-NULL; randomized otherwise.
- * pk may be NULL; dk is still populated with the embedded public key.
+ * ek may be NULL; dk is still populated with the embedded public key.
  */
 int ml_kem_768_keygen_optional_pk(uint8_t *ek, uint8_t *dk, const uint8_t seed[MLKEM768_KEYGEN_SEED_BYTES]);
 
@@ -32,20 +32,27 @@ int ml_kem_768_keygen_to_source(uint8_t *ek,
                                 int (*write_dk)(void *ctx, size_t offset, const uint8_t *buf, size_t len),
                                 void *dk_ctx, const uint8_t seed[MLKEM768_KEYGEN_SEED_BYTES]);
 
+/*
+ * All encapsulation and decapsulation calls return 0 on success. On error
+ * they clear all 32 bytes of ss when non-NULL. FIPS 203 implicit rejection
+ * succeeds and returns the rejection key.
+ */
+
 /* Deterministic encapsulation if coins is non-NULL; randomized otherwise. */
 int ml_kem_768_encaps(uint8_t *ct, uint8_t ss[MLKEM768_SHARED_KEY_BYTES], const uint8_t *ek,
                       const uint8_t coins[MLKEM768_ENCAPS_SEED_BYTES]);
 
 int ml_kem_768_decaps(uint8_t ss[MLKEM768_SHARED_KEY_BYTES], const uint8_t *ct, const uint8_t *dk);
 
-/* Derive the encapsulation key without materializing the decapsulation key. */
+/* Derive the encapsulation key from a seed. The caller supplies only ek. */
 int ml_kem_768_seed_to_public(uint8_t ek[MLKEM768_PUBLIC_KEY_BYTES],
                               const uint8_t seed[MLKEM768_KEYGEN_SEED_BYTES]);
 
 /*
- * Decapsulate directly from the 64-byte key-generation seed. ek_scratch is
- * caller-owned transient storage and is overwritten with the derived public
- * key; no expanded decapsulation key is materialized.
+ * Supply a non-NULL, writable MLKEM768_PUBLIC_KEY_BYTES buffer disjoint
+ * from ss, ct and seed. On success ek_scratch contains the derived public
+ * key, including on implicit rejection. Its contents are unspecified on
+ * error. The caller owns and clears this storage after use.
  */
 int ml_kem_768_decaps_seed(uint8_t ss[MLKEM768_SHARED_KEY_BYTES],
                            const uint8_t ct[MLKEM768_CIPHERTEXT_BYTES],

@@ -16,6 +16,12 @@
 /* Deterministic key generation if seed is non-NULL; randomized otherwise. */
 int ml_kem_1024_keygen(uint8_t *ek, uint8_t *dk, const uint8_t seed[MLKEM1024_KEYGEN_SEED_BYTES]);
 
+/*
+ * All encapsulation and decapsulation calls return 0 on success. On error
+ * they clear all 32 bytes of ss when non-NULL. FIPS 203 implicit rejection
+ * succeeds and returns the rejection key.
+ */
+
 /* Deterministic encapsulation if coins is non-NULL; randomized otherwise. */
 int ml_kem_1024_encaps(uint8_t *ct, uint8_t ss[MLKEM1024_SHARED_KEY_BYTES], const uint8_t *ek,
                        const uint8_t coins[MLKEM1024_ENCAPS_SEED_BYTES]);

@@ -220,18 +220,22 @@ static int read_key(void *ctx, size_t offset, uint8_t *buf, size_t len) {
 }
 
 static void test_kem(int small) {
-  uint8_t seed[64], pk[1184], dk[2400], ct[1088], ss[32], recovered[32], scratch[1184], rejected[32];
+  uint8_t seed[64], pk[1184], dk[2400], ct[1088], ss[32], recovered[32], rejected[32];
+  const size_t pk_len = small ? MLKEM512_PUBLIC_KEY_BYTES : MLKEM768_PUBLIC_KEY_BYTES;
+  uint8_t guarded[MLKEM768_PUBLIC_KEY_BYTES + 2], *scratch = guarded + 1;
+  int (*decaps_seed)(uint8_t *, const uint8_t *, const uint8_t *, uint8_t *) =
+      small ? ml_kem_512_decaps_seed : ml_kem_768_decaps_seed;
   for (size_t i = 0; i < sizeof(seed); ++i)
     seed[i] = (uint8_t)i;
   CHECK((small ? ml_kem_512_keygen(pk, dk, seed) : ml_kem_768_keygen(pk, dk, seed)) == 0);
-  check_hash(pk, small ? 800 : 1184,
+  check_hash(pk, pk_len,
              small ? "3ae268dccc5456ac0d0f9b39257dc48fe081383b97c400512d712b739762daee"
                    : "0b7934c83125c788995e2ba6bd761e33046b3e40571be53e023309a29f398cc9");
   check_hash(dk, small ? 1632 : 2400,
              small ? "17fb29b8c4baf74fb81eea15ffd583b3e37f5a5b8dcf6db96c72c3b3751d6f17"
                    : "dac268bde6a8dd238e9887117d6b664e7a7a9350ad6b7c08a948e504809572a5");
   CHECK((small ? ml_kem_512_seed_to_public(scratch, seed) : ml_kem_768_seed_to_public(scratch, seed)) == 0);
-  CHECK(memcmp(pk, scratch, small ? 800 : 1184) == 0);
+  CHECK(memcmp(pk, scratch, pk_len) == 0);
   CHECK((small ? ml_kem_512_encaps(ct, ss, pk, seed) : ml_kem_768_encaps(ct, ss, pk, seed)) == 0);
   check_hash(ct, small ? 768 : 1088,
              small ? "f3c5b31273a0cab88b74837ebd759b0a995db13bd2c629357ff220bb1d8e31c4"
@@ -239,9 +243,14 @@ static void test_kem(int small) {
   check_hash(ss, sizeof(ss),
              small ? "8c0a68808af5232dc8aaf139a01c23ebed0e3332a165458ba06051afeedefa65"
                    : "0118707cb4fee1ea9004263262448f62d25696336983f298091637c25f1a12dd");
-  CHECK((small ? ml_kem_512_decaps_seed(recovered, ct, seed, scratch)
-               : ml_kem_768_decaps_seed(recovered, ct, seed, scratch)) == 0);
+  memset(guarded, 0xA5, sizeof(guarded));
+  CHECK(decaps_seed(recovered, ct, seed, scratch) == 0);
+  CHECK(memcmp(scratch, pk, pk_len) == 0 && guarded[0] == 0xA5 && scratch[pk_len] == 0xA5);
   CHECK(memcmp(ss, recovered, 32) == 0);
+  memset(recovered, 0xA5, sizeof(recovered));
+  CHECK(decaps_seed(recovered, ct, NULL, scratch) < 0);
+  CHECK(guarded[0] == 0xA5 && scratch[pk_len] == 0xA5);
+  CHECK(memcmp(recovered, (uint8_t[32]){0}, sizeof(recovered)) == 0);
   struct key_source source = {0};
   CHECK((small ? ml_kem_512_keygen_to_source(NULL, write_key, &source, seed)
                : ml_kem_768_keygen_to_source(NULL, write_key, &source, seed)) == 0);
@@ -250,8 +259,10 @@ static void test_kem(int small) {
                : ml_kem_768_decaps_key_from_source(recovered, ct, read_key, &source)) == 0);
   CHECK(memcmp(ss, recovered, 32) == 0);
   source.fail = 1;
+  memset(recovered, 0xA5, sizeof(recovered));
   CHECK((small ? ml_kem_512_decaps_key_from_source(recovered, ct, read_key, &source)
                : ml_kem_768_decaps_key_from_source(recovered, ct, read_key, &source)) < 0);
+  CHECK(memcmp(recovered, (uint8_t[32]){0}, sizeof(recovered)) == 0);
   CHECK((small ? ml_kem_512_keygen_to_source(NULL, write_key, &source, seed)
                : ml_kem_768_keygen_to_source(NULL, write_key, &source, seed)) < 0);
   ct[0] ^= 1;
@@ -263,8 +274,9 @@ static void test_kem(int small) {
   shake_squeeze(&hash, rejected, 32);
   CHECK((small ? ml_kem_512_decaps(recovered, ct, dk) : ml_kem_768_decaps(recovered, ct, dk)) == 0);
   CHECK(memcmp(recovered, rejected, 32) == 0);
-  CHECK((small ? ml_kem_512_decaps_seed(recovered, ct, seed, scratch)
-               : ml_kem_768_decaps_seed(recovered, ct, seed, scratch)) == 0);
+  memset(guarded, 0xA5, sizeof(guarded));
+  CHECK(decaps_seed(recovered, ct, seed, scratch) == 0);
+  CHECK(memcmp(scratch, pk, pk_len) == 0 && guarded[0] == 0xA5 && scratch[pk_len] == 0xA5);
   CHECK(memcmp(recovered, rejected, 32) == 0);
 }
 
@@ -284,6 +296,7 @@ static void test_kem1024(void) {
   CHECK(ml_kem_1024_decaps(recovered, ct, dk) == 0 && memcmp(ss, recovered, sizeof(ss)) == 0);
   CHECK(ml_kem_1024_decaps_seed(recovered, ct, seed) == 0 && memcmp(ss, recovered, sizeof(ss)) == 0);
   CHECK(ml_kem_1024_decaps_seed(recovered, NULL, seed) < 0);
+  CHECK(memcmp(recovered, (uint8_t[32]){0}, sizeof(recovered)) == 0);
   CHECK(ml_kem_1024_keygen(NULL, dk, seed) < 0);
 
   /* FIPS 203 implicit rejection: K = J(z || c) for a modified ciphertext. */
