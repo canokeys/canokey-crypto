@@ -25,7 +25,10 @@
 #endif
 
 #include "mlkem_native.h"
-/* Keep API declarations before the amalgamated implementation. */
+/* The public header gives enabled functions internal linkage. The
+ * implementation also declares the disabled randomized APIs, which
+ * have no definitions and must not be declared static. */
+#undef MLK_CONFIG_EXTERNAL_API_QUALIFIER
 #include "mlkem_native.c"
 
 #if defined(__clang__)
