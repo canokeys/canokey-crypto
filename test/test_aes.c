@@ -2,6 +2,7 @@
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stddef.h>
+#include <string.h>
 
 #include <aes.h>
 #include <block-cipher.h>
@@ -211,11 +212,72 @@ static void test_aes_ctr(void **state) {
   }
 }
 
+static void test_block_cipher_invalid_config(void **state) {
+  (void)state;
+  uint8_t data[AES_BLOCK_SIZE] = {0};
+  block_cipher_config cfg = {.mode = ECB,
+                             .in = data,
+                             .out = data,
+                             .in_size = sizeof(data),
+                             .block_size = 0,
+                             .key = data,
+                             .encrypt = aes128_enc,
+                             .decrypt = aes128_dec};
+
+  assert_int_equal(block_cipher_enc(&cfg), -1);
+  assert_int_equal(block_cipher_dec(&cfg), -1);
+  assert_int_equal(block_cipher_enc(NULL), -1);
+  assert_int_equal(block_cipher_dec(NULL), -1);
+}
+
+static int partial_cipher(const uint8_t *in, uint8_t *out, const uint8_t *key) {
+  (void)in;
+  (void)key;
+  int ret = mock_type(int);
+  memset(out, 0x55, ret < 0 ? 1 : AES_BLOCK_SIZE);
+  return ret;
+}
+
+static void test_block_cipher_callback_error(void **state) {
+  (void)state;
+  const enum BLOCK_CIPHER_MODE modes[] = {ECB, CBC, CFB, OFB, CTR};
+  const uint8_t iv[AES_BLOCK_SIZE] = {0xAA};
+  uint8_t original[3 * AES_BLOCK_SIZE];
+  memset(original, 0x33, sizeof(original));
+  uint8_t data[sizeof(original)];
+  block_cipher_config cfg = {.in = data,
+                             .out = data,
+                             .in_size = sizeof(data),
+                             .iv = iv,
+                             .block_size = AES_BLOCK_SIZE,
+                             .encrypt = partial_cipher,
+                             .decrypt = partial_cipher};
+
+  for (size_t i = 0; i < sizeof(modes) / sizeof(modes[0]); i++) {
+    cfg.mode = modes[i];
+    for (int decrypt = 0; decrypt <= 1; decrypt++) {
+      memcpy(data, original, sizeof(data));
+      will_return(partial_cipher, 0);
+      will_return(partial_cipher, -7);
+      int ret = decrypt ? block_cipher_dec(&cfg) : block_cipher_enc(&cfg);
+      assert_int_equal(ret, -7);
+      assert_memory_not_equal(data, original, AES_BLOCK_SIZE);
+      assert_memory_equal(data + AES_BLOCK_SIZE, original + AES_BLOCK_SIZE, 2 * AES_BLOCK_SIZE);
+    }
+  }
+}
+
 int main() {
   const struct CMUnitTest tests[] = {
-      cmocka_unit_test(test_aes_ecb), cmocka_unit_test(test_aes_cbc), cmocka_unit_test(test_aes_unified),
-      cmocka_unit_test(test_aes192),  cmocka_unit_test(test_aes_cfb), cmocka_unit_test(test_aes_ofb),
+      cmocka_unit_test(test_aes_ecb),
+      cmocka_unit_test(test_aes_cbc),
+      cmocka_unit_test(test_aes_unified),
+      cmocka_unit_test(test_aes192),
+      cmocka_unit_test(test_aes_cfb),
+      cmocka_unit_test(test_aes_ofb),
       cmocka_unit_test(test_aes_ctr),
+      cmocka_unit_test(test_block_cipher_invalid_config),
+      cmocka_unit_test(test_block_cipher_callback_error),
   };
 
   return cmocka_run_group_tests(tests, NULL, NULL);

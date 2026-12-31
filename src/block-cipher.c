@@ -1,117 +1,67 @@
 // SPDX-License-Identifier: Apache-2.0
 #include <block-cipher.h>
 #include <memzero.h>
+#include <stdbool.h>
 #include <string.h>
 
 static void xor_buf(const uint8_t *in, uint8_t *out, size_t len);
 static void increment_iv(uint8_t *iv, uint8_t block_size);
 
-int block_cipher_enc(block_cipher_config *cfg) {
-  if (cfg->block_size % 8 != 0 || cfg->in_size % cfg->block_size != 0) return -1;
+static int block_cipher_crypt(const block_cipher_config *cfg, bool decrypt) {
+  if (cfg == NULL || cfg->block_size == 0 || cfg->block_size % 8 != 0) return -1;
+  const uint8_t size = cfg->block_size;
+  if (cfg->in_size % size != 0 || (cfg->mode != ECB && cfg->iv == NULL)) return -1;
+  if (cfg->in_size == 0) return 0;
 
-  uint8_t buf_in[cfg->block_size], iv_buf[cfg->block_size];
-  int blocks = cfg->in_size / cfg->block_size;
+  // CFB, OFB and CTR use the encryption primitive in both directions.
+  const bool use_decrypt = decrypt && (cfg->mode == ECB || cfg->mode == CBC);
+  int (*cipher)(const uint8_t *, uint8_t *, const uint8_t *) = use_decrypt ? cfg->decrypt : cfg->encrypt;
+  if (cipher == NULL || cfg->in == NULL || cfg->out == NULL) return -1;
 
-  if (cfg->mode != ECB) {
-    if (cfg->iv == NULL) return -1;
-    memcpy(iv_buf, cfg->iv, cfg->block_size);
-  }
+  uint8_t block[size], iv[size];
+  if (cfg->mode != ECB) memcpy(iv, cfg->iv, size);
 
   int ret = 0;
-  for (int idx = 0; idx < blocks; idx++) {
+  for (size_t offset = 0; offset < cfg->in_size; offset += size) {
+    const uint8_t *in = cfg->in + offset;
     switch (cfg->mode) {
     case ECB:
-      ret = cfg->encrypt(cfg->in + idx * cfg->block_size, cfg->out + idx * cfg->block_size, cfg->key);
+      ret = cipher(in, block, cfg->key);
       break;
     case CBC:
-      memcpy(buf_in, cfg->in + idx * cfg->block_size, cfg->block_size);
-      xor_buf(iv_buf, buf_in, cfg->block_size);
-      ret = cfg->encrypt(buf_in, cfg->out + idx * cfg->block_size, cfg->key);
+      if (!decrypt) xor_buf(in, iv, size);
+      ret = cipher(decrypt ? in : iv, block, cfg->key);
       if (ret < 0) break;
-      memcpy(iv_buf, cfg->out + idx * cfg->block_size, cfg->block_size);
+      if (decrypt) xor_buf(iv, block, size);
+      // Save the ciphertext before an in-place write can overwrite it.
+      memcpy(iv, decrypt ? in : block, size);
       break;
     case CFB:
-      ret = cfg->encrypt(iv_buf, iv_buf, cfg->key);
-      xor_buf(cfg->in + idx * cfg->block_size, iv_buf, cfg->block_size);
-      memcpy(cfg->out + idx * cfg->block_size, iv_buf, cfg->block_size);
-      break;
     case OFB:
-      ret = cfg->encrypt(iv_buf, iv_buf, cfg->key);
-      memcpy(buf_in, cfg->in + idx * cfg->block_size, cfg->block_size);
-      xor_buf(iv_buf, buf_in, cfg->block_size);
-      memcpy(cfg->out + idx * cfg->block_size, buf_in, cfg->block_size);
-      break;
     case CTR:
-      ret = cfg->encrypt(iv_buf, buf_in, cfg->key);
-      xor_buf(cfg->in + idx * cfg->block_size, buf_in, cfg->block_size);
-      memcpy(cfg->out + idx * cfg->block_size, buf_in, cfg->block_size);
-      increment_iv(iv_buf, cfg->block_size);
+      ret = cipher(iv, block, cfg->key);
+      if (ret < 0) break;
+      if (cfg->mode == OFB) memcpy(iv, block, size);
+      xor_buf(in, block, size);
+      if (cfg->mode == CFB) memcpy(iv, decrypt ? in : block, size);
+      if (cfg->mode == CTR) increment_iv(iv, size);
       break;
     default:
       ret = -1;
       break;
     }
     if (ret < 0) break;
+    memcpy(cfg->out + offset, block, size);
   }
 
-  memzero(buf_in, sizeof(buf_in));
-  memzero(iv_buf, sizeof(iv_buf));
+  memzero(block, sizeof(block));
+  memzero(iv, sizeof(iv));
   return ret;
 }
 
-int block_cipher_dec(block_cipher_config *cfg) {
-  if (cfg->block_size % 8 != 0 || cfg->in_size % cfg->block_size != 0) return -1;
+int block_cipher_enc(block_cipher_config *cfg) { return block_cipher_crypt(cfg, false); }
 
-  uint8_t buf_in[cfg->block_size], iv_buf[cfg->block_size];
-  int blocks = cfg->in_size / cfg->block_size;
-
-  if (cfg->mode != ECB) {
-    if (cfg->iv == NULL) return -1;
-    memcpy(iv_buf, cfg->iv, cfg->block_size);
-  }
-
-  int ret = 0;
-  for (int idx = 0; idx < blocks; idx++) {
-    switch (cfg->mode) {
-    case ECB:
-      ret = cfg->decrypt(cfg->in + idx * cfg->block_size, cfg->out + idx * cfg->block_size, cfg->key);
-      break;
-    case CBC:
-      memcpy(buf_in, cfg->in + idx * cfg->block_size, cfg->block_size);
-      ret = cfg->decrypt(buf_in, cfg->out + idx * cfg->block_size, cfg->key);
-      xor_buf(iv_buf, cfg->out + idx * cfg->block_size, cfg->block_size);
-      memcpy(iv_buf, buf_in, cfg->block_size);
-      break;
-    case CFB:
-      ret = cfg->encrypt(iv_buf, iv_buf, cfg->key);
-      memcpy(buf_in, cfg->in + idx * cfg->block_size, cfg->block_size);
-      xor_buf(cfg->in + idx * cfg->block_size, iv_buf, cfg->block_size);
-      memcpy(cfg->out + idx * cfg->block_size, iv_buf, cfg->block_size);
-      memcpy(iv_buf, buf_in, cfg->block_size);
-      break;
-    case OFB:
-      ret = cfg->encrypt(iv_buf, iv_buf, cfg->key);
-      memcpy(buf_in, cfg->in + idx * cfg->block_size, cfg->block_size);
-      xor_buf(iv_buf, buf_in, cfg->block_size);
-      memcpy(cfg->out + idx * cfg->block_size, buf_in, cfg->block_size);
-      break;
-    case CTR:
-      ret = cfg->encrypt(iv_buf, buf_in, cfg->key);
-      xor_buf(cfg->in + idx * cfg->block_size, buf_in, cfg->block_size);
-      memcpy(cfg->out + idx * cfg->block_size, buf_in, cfg->block_size);
-      increment_iv(iv_buf, cfg->block_size);
-      break;
-    default:
-      ret = -1;
-      break;
-    }
-    if (ret < 0) break;
-  }
-
-  memzero(buf_in, sizeof(buf_in));
-  memzero(iv_buf, sizeof(iv_buf));
-  return ret;
-}
+int block_cipher_dec(block_cipher_config *cfg) { return block_cipher_crypt(cfg, true); }
 
 static void xor_buf(const uint8_t *in, uint8_t *out, size_t len) {
   size_t idx;

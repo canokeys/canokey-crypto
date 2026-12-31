@@ -19,6 +19,8 @@ typedef struct {
   int (*decrypt)(const uint8_t *in, uint8_t *out, const uint8_t *key);
 } block_cipher_config;
 
+// Both operations support in-place use. A negative callback result is returned
+// unchanged. Only completed blocks are written to out, even on partial callback writes.
 int block_cipher_enc(block_cipher_config *cfg);
 int block_cipher_dec(block_cipher_config *cfg);
 
