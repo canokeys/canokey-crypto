@@ -1,5 +1,5 @@
 diff --git a/drivers/builtin/include/mbedtls/private/ecp.h b/drivers/builtin/include/mbedtls/private/ecp.h
-index bd2b454fe..f2c4df116 100644
+index def23afef..b5c6190c4 100644
 --- a/drivers/builtin/include/mbedtls/private/ecp.h
 +++ b/drivers/builtin/include/mbedtls/private/ecp.h
 @@ -106,6 +106,7 @@ typedef enum {
@@ -18,7 +18,7 @@ index bd2b454fe..f2c4df116 100644
  } mbedtls_ecp_curve_type;
  
  /**
-@@ -950,6 +952,12 @@ int mbedtls_ecp_mul(mbedtls_ecp_group *grp, mbedtls_ecp_point *R,
+@@ -939,6 +941,12 @@ int mbedtls_ecp_mul(mbedtls_ecp_group *grp, mbedtls_ecp_point *R,
                      const mbedtls_mpi *m, const mbedtls_ecp_point *P,
                      int (*f_rng)(void *, unsigned char *, size_t), void *p_rng);
  
@@ -32,10 +32,10 @@ index bd2b454fe..f2c4df116 100644
   * \brief           This function performs multiplication of a point by
   *                  an integer: \p R = \p m * \p P in a restartable way.
 diff --git a/drivers/builtin/src/ecp.c b/drivers/builtin/src/ecp.c
-index ec72714e3..4379de2d2 100644
+index 929f04798..ce7ae8056 100644
 --- a/drivers/builtin/src/ecp.c
 +++ b/drivers/builtin/src/ecp.c
-@@ -447,7 +447,13 @@ mbedtls_ecp_curve_type mbedtls_ecp_get_type(const mbedtls_ecp_group *grp)
+@@ -448,7 +448,13 @@ mbedtls_ecp_curve_type mbedtls_ecp_get_type(const mbedtls_ecp_group *grp)
  
      if (grp->G.Y.p == NULL) {
          return MBEDTLS_ECP_TYPE_MONTGOMERY;
@@ -50,7 +50,7 @@ index ec72714e3..4379de2d2 100644
          return MBEDTLS_ECP_TYPE_SHORT_WEIERSTRASS;
      }
  }
-@@ -2466,6 +2472,222 @@ cleanup:
+@@ -2463,6 +2469,222 @@ cleanup:
  
  #endif /* MBEDTLS_ECP_MONTGOMERY_ENABLED */
  
@@ -273,7 +273,7 @@ index ec72714e3..4379de2d2 100644
  /*
   * Restartable multiplication R = m * P
   *
-@@ -2513,6 +2735,11 @@ static int ecp_mul_restartable_internal(mbedtls_ecp_group *grp, mbedtls_ecp_poin
+@@ -2510,6 +2732,11 @@ static int ecp_mul_restartable_internal(mbedtls_ecp_group *grp, mbedtls_ecp_poin
          MBEDTLS_MPI_CHK(ecp_mul_comb(grp, R, m, P, f_rng, p_rng, rs_ctx));
      }
  #endif
@@ -285,7 +285,7 @@ index ec72714e3..4379de2d2 100644
  
  cleanup:
  
-@@ -2840,6 +3067,49 @@ static int ecp_check_pubkey_mx(const mbedtls_ecp_group *grp, const mbedtls_ecp_p
+@@ -2837,6 +3064,49 @@ static int ecp_check_pubkey_mx(const mbedtls_ecp_group *grp, const mbedtls_ecp_p
  }
  #endif /* MBEDTLS_ECP_MONTGOMERY_ENABLED */
  
@@ -335,7 +335,7 @@ index ec72714e3..4379de2d2 100644
  /*
   * Check that a point is valid as a public key
   */
-@@ -2860,6 +3130,11 @@ int mbedtls_ecp_check_pubkey(const mbedtls_ecp_group *grp,
+@@ -2857,6 +3127,11 @@ int mbedtls_ecp_check_pubkey(const mbedtls_ecp_group *grp,
      if (mbedtls_ecp_get_type(grp) == MBEDTLS_ECP_TYPE_SHORT_WEIERSTRASS) {
          return ecp_check_pubkey_sw(grp, pt);
      }
@@ -347,7 +347,7 @@ index ec72714e3..4379de2d2 100644
  #endif
      return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
  }
-@@ -2898,6 +3173,11 @@ int mbedtls_ecp_check_privkey(const mbedtls_ecp_group *grp,
+@@ -2895,6 +3170,11 @@ int mbedtls_ecp_check_privkey(const mbedtls_ecp_group *grp,
          }
      }
  #endif /* MBEDTLS_ECP_SHORT_WEIERSTRASS_ENABLED */
@@ -360,19 +360,19 @@ index ec72714e3..4379de2d2 100644
      return MBEDTLS_ERR_ECP_BAD_INPUT_DATA;
  }
 diff --git a/drivers/builtin/src/ecp_curves.c b/drivers/builtin/src/ecp_curves.c
-index 85a442fd3..28a90c0d4 100644
+index ecf64b98f..c99a41ce2 100644
 --- a/drivers/builtin/src/ecp_curves.c
 +++ b/drivers/builtin/src/ecp_curves.c
-@@ -3634,7 +3634,7 @@ static int ecp_mod_p521(mbedtls_mpi *);
+@@ -3644,7 +3644,7 @@ int mbedtls_ecp_mod_p521_raw(mbedtls_mpi_uint *N_p, size_t N_n);
  #endif /* MBEDTLS_ECP_NIST_OPTIM */
  
  /* Additional forward declarations */
 -#if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED)
 +#if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED) || defined(MBEDTLS_ECP_DP_ED25519_ENABLED)
  static int ecp_mod_p255(mbedtls_mpi *);
- #endif
- #if defined(MBEDTLS_ECP_DP_CURVE448_ENABLED)
-@@ -3769,6 +3769,48 @@ cleanup:
+ MBEDTLS_STATIC_TESTABLE
+ int mbedtls_ecp_mod_p255_raw(mbedtls_mpi_uint *X, size_t X_limbs);
+@@ -3798,6 +3798,48 @@ cleanup:
  }
  #endif /* MBEDTLS_ECP_DP_CURVE448_ENABLED */
  
@@ -421,7 +421,7 @@ index 85a442fd3..28a90c0d4 100644
  /*
   * Set a group using well-known domain parameters
   */
-@@ -3832,6 +3874,12 @@ int mbedtls_ecp_group_load(mbedtls_ecp_group *grp, mbedtls_ecp_group_id id)
+@@ -3861,6 +3903,12 @@ int mbedtls_ecp_group_load(mbedtls_ecp_group *grp, mbedtls_ecp_group_id id)
              return ecp_use_curve448(grp);
  #endif /* MBEDTLS_ECP_DP_CURVE448_ENABLED */
  
@@ -434,7 +434,7 @@ index 85a442fd3..28a90c0d4 100644
          default:
              grp->id = MBEDTLS_ECP_DP_NONE;
              return MBEDTLS_ERR_ECP_FEATURE_UNAVAILABLE;
-@@ -4126,7 +4174,7 @@ cleanup:
+@@ -4324,7 +4372,7 @@ int mbedtls_ecp_mod_p521_raw(mbedtls_mpi_uint *X, size_t X_limbs)
  
  #endif /* MBEDTLS_ECP_NIST_OPTIM */
  
@@ -442,8 +442,8 @@ index 85a442fd3..28a90c0d4 100644
 +#if defined(MBEDTLS_ECP_DP_CURVE25519_ENABLED) || defined(MBEDTLS_ECP_DP_ED25519_ENABLED)
  
  /* Size of p255 in terms of mbedtls_mpi_uint */
- #define P255_WIDTH      (255 / 8 / sizeof(mbedtls_mpi_uint) + 1)
-@@ -4160,7 +4208,7 @@ static int ecp_mod_p255(mbedtls_mpi *N)
+ #define P255_WIDTH      BITS_TO_LIMBS(255)
+@@ -4390,7 +4438,7 @@ int mbedtls_ecp_mod_p255_raw(mbedtls_mpi_uint *X, size_t X_Limbs)
  
      return 0;
  }

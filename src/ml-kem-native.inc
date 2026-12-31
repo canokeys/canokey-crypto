@@ -14,7 +14,6 @@
 #define MLK_CONFIG_NAMESPACE_PREFIX MLKEM_NATIVE_PREFIX
 #define MLK_CONFIG_PARAMETER_SET MLKEM_PARAMETER_SET
 #define MLK_CONFIG_NO_RANDOMIZED_API
-#define MLK_CONFIG_NO_SUPERCOP
 
 #if defined(__clang__)
 #pragma clang diagnostic push
