@@ -67,41 +67,46 @@ fn hmac(hash: &Hash, workspace: &mut Workspace<[u8]>, key: &[u8], input: &[u8], 
     let workspace = &mut workspace.bytes;
     debug_assert_eq!(out.len(), usize::from(hash.digest_bytes));
     let (context, pad) = workspace.split_at_mut(usize::from(hash.context_bytes));
+    // Keep the provider and aligned context paired for every pass.
     let state = context.as_mut_ptr();
+    let init = || {
+        // SAFETY: The macro reserves the provider's complete context.
+        unsafe { (hash.init)(state) };
+    };
+    let update = |bytes: &[u8]| {
+        // SAFETY: Each update follows init and consumes its slice synchronously.
+        unsafe { (hash.update)(state, bytes.as_ptr(), bytes.len()) };
+    };
+    let finish = |dst: &mut [u8]| {
+        debug_assert!(dst.len() >= usize::from(hash.digest_bytes));
+        // SAFETY: The pad and the caller's output both hold a full digest.
+        unsafe { (hash.finish)(state, dst.as_mut_ptr()) };
+    };
     if key.len() > pad.len() {
-        // SAFETY: The aligned context matches the provider. The digest fits
-        // in one pad block and the update consumes the key synchronously.
-        unsafe {
-            (hash.init)(state);
-            (hash.update)(state, key.as_ptr(), key.len());
-            (hash.finish)(state, pad.as_mut_ptr());
-        }
+        init();
+        update(key);
+        finish(pad);
     } else {
         pad[..key.len()].copy_from_slice(key);
     }
     for byte in &mut *pad {
         *byte ^= 0x36;
     }
-    // SAFETY: The wrapper pairs a fixed-size output and aligned context
-    // with this provider. Updates do not retain their inputs.
-    unsafe {
-        (hash.init)(state);
-        (hash.update)(state, pad.as_ptr(), pad.len());
-        (hash.update)(state, input.as_ptr(), input.len());
-        (hash.finish)(state, out.as_mut_ptr());
-    }
+    init();
+    update(pad);
+    update(input);
+    finish(out);
     for byte in &mut *pad {
         *byte ^= 0x36 ^ 0x5c;
     }
-    // SAFETY: Same provider and buffers. After finalization the whole
-    // workspace is exclusively available for erasure.
-    unsafe {
-        (hash.init)(state);
-        (hash.update)(state, pad.as_ptr(), pad.len());
-        (hash.update)(state, out.as_ptr(), usize::from(hash.digest_bytes));
-        (hash.finish)(state, out.as_mut_ptr());
-        memzero(workspace.as_mut_ptr().cast(), workspace.len());
-    }
+    init();
+    update(pad);
+    // SAFETY: The inner pass filled exactly this many bytes. The provider
+    // consumes them before finish overwrites the same output buffer.
+    unsafe { (hash.update)(state, out.as_ptr(), usize::from(hash.digest_bytes)) };
+    finish(out);
+    // SAFETY: Finalization released the workspace before the exclusive wipe.
+    unsafe { memzero(workspace.as_mut_ptr().cast(), workspace.len()) };
 }
 
 macro_rules! hmac {

@@ -21,7 +21,8 @@ def verify(executable):
     for algorithm in ("sha256", "sha512"):
         check(algorithm, hashlib.new(algorithm, message).digest())
     for algorithm in ("sha1", "sha256", "sha512"):
-        check("hmac-" + algorithm, hmac.digest(b"\xaa" * 131, message, algorithm))
+        for n in (0, 63, 64, 65, 127, 128, 129, 131):
+            check(f"hmac-{algorithm}-{n}", hmac.digest(b"\xaa" * n, message, algorithm))
     check("keccak", bytes.fromhex("4e03657aea45a94fc7d47ba826c8d667c0d1e6e33a64a036ec44f58fa12d6c45"))
 
     private = bytes(range(1, 33))

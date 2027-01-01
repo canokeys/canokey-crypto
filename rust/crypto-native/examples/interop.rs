@@ -34,12 +34,16 @@ fn main() {
     emit("sha256", &medium);
     provider.sha512(message, &mut long);
     emit("sha512", &long);
-    provider.hmac_sha1(&key, message, &mut short);
-    emit("hmac-sha1", &short);
-    provider.hmac_sha256(&key, message, &mut medium);
-    emit("hmac-sha256", &medium);
-    provider.hmac_sha512(&key, message, &mut long);
-    emit("hmac-sha512", &long);
+    // Cover direct padding and the key-hashing path at both block widths.
+    for n in [0, 63, 64, 65, 127, 128, 129, 131] {
+        let key = &key[..n];
+        provider.hmac_sha1(key, message, &mut short);
+        emit(&format!("hmac-sha1-{n}"), &short);
+        provider.hmac_sha256(key, message, &mut medium);
+        emit(&format!("hmac-sha256-{n}"), &medium);
+        provider.hmac_sha512(key, message, &mut long);
+        emit(&format!("hmac-sha512-{n}"), &long);
+    }
 
     let scalar = core::array::from_fn(|i| (i + 1) as u8);
     let mut public = Secp256k1Public([0; 64]);
