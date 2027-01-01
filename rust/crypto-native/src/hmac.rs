@@ -12,7 +12,6 @@ type Final = unsafe extern "C" fn(*mut u8, *mut u8);
 
 struct Hash {
     context_bytes: u16,
-    block_bytes: u8,
     digest_bytes: u8,
     init: Init,
     update: Update,
@@ -39,8 +38,7 @@ const fn build_value(value: Option<&str>, default: usize) -> usize {
     parsed
 }
 
-/// Workspace word: its size is the context alignment, so an exactly sized
-/// word-aligned context adds no padding to the stack frame.
+/// Give the byte array the provider's alignment without reserving an extra word.
 const ALIGN: usize = build_value(option_env!("CANOKEY_SHA_CONTEXT_ALIGN"), 8);
 const _: () = assert!(
     ALIGN == 4 || ALIGN == 8,
@@ -48,57 +46,61 @@ const _: () = assert!(
 );
 struct Words<const WIDE: bool>;
 trait Width {
-    type Word: Copy;
-    const ZERO: Self::Word;
+    type Word;
 }
 impl Width for Words<true> {
     type Word = u64;
-    const ZERO: u64 = 0;
 }
 impl Width for Words<false> {
     type Word = u32;
-    const ZERO: u32 = 0;
 }
 type Word = <Words<{ ALIGN == 8 }> as Width>::Word;
 const _: () = assert!(core::mem::align_of::<Word>() >= ALIGN);
-const ZERO: Word = <Words<{ ALIGN == 8 }> as Width>::ZERO;
+#[repr(C)]
+struct Workspace<B: ?Sized> {
+    align: [Word; 0],
+    bytes: B,
+}
 
 #[inline(never)]
-fn hmac(hash: &Hash, workspace: &mut [Word], key: &[u8], input: &[u8], out: *mut u8) {
-    let state = workspace.as_mut_ptr().cast::<u8>();
-    // SAFETY: the wrapper allocates an aligned context followed by a whole
-    // SHA block reserved for the pad, and supplies a digest-sized output.
-    let pad = unsafe {
-        core::slice::from_raw_parts_mut(
-            state.add(usize::from(hash.context_bytes)),
-            usize::from(hash.block_bytes),
-        )
-    };
-    // SAFETY: each wrapper supplies the matching context size, full pad and
-    // digest. Native updates consume their input synchronously.
-    unsafe {
-        if key.len() > pad.len() {
+fn hmac(hash: &Hash, workspace: &mut Workspace<[u8]>, key: &[u8], input: &[u8], out: &mut [u8]) {
+    let workspace = &mut workspace.bytes;
+    debug_assert_eq!(out.len(), usize::from(hash.digest_bytes));
+    let (context, pad) = workspace.split_at_mut(usize::from(hash.context_bytes));
+    let state = context.as_mut_ptr();
+    if key.len() > pad.len() {
+        // SAFETY: The aligned context matches the provider. The digest fits
+        // in one pad block and the update consumes the key synchronously.
+        unsafe {
             (hash.init)(state);
             (hash.update)(state, key.as_ptr(), key.len());
             (hash.finish)(state, pad.as_mut_ptr());
-        } else {
-            pad[..key.len()].copy_from_slice(key);
         }
-        for byte in &mut *pad {
-            *byte ^= 0x36;
-        }
+    } else {
+        pad[..key.len()].copy_from_slice(key);
+    }
+    for byte in &mut *pad {
+        *byte ^= 0x36;
+    }
+    // SAFETY: The wrapper pairs a fixed-size output and aligned context
+    // with this provider. Updates do not retain their inputs.
+    unsafe {
         (hash.init)(state);
         (hash.update)(state, pad.as_ptr(), pad.len());
         (hash.update)(state, input.as_ptr(), input.len());
-        (hash.finish)(state, out);
-        for byte in &mut *pad {
-            *byte ^= 0x36 ^ 0x5c;
-        }
+        (hash.finish)(state, out.as_mut_ptr());
+    }
+    for byte in &mut *pad {
+        *byte ^= 0x36 ^ 0x5c;
+    }
+    // SAFETY: Same provider and buffers. After finalization the whole
+    // workspace is exclusively available for erasure.
+    unsafe {
         (hash.init)(state);
         (hash.update)(state, pad.as_ptr(), pad.len());
-        (hash.update)(state, out, usize::from(hash.digest_bytes));
-        (hash.finish)(state, out);
-        memzero(state.cast(), core::mem::size_of_val(workspace));
+        (hash.update)(state, out.as_ptr(), usize::from(hash.digest_bytes));
+        (hash.finish)(state, out.as_mut_ptr());
+        memzero(workspace.as_mut_ptr().cast(), workspace.len());
     }
 }
 
@@ -117,17 +119,20 @@ macro_rules! hmac {
                 const CONTEXT: usize = build_value(option_env!($context), DEFAULT_CONTEXT_BYTES);
                 const _: () =
                     assert!(CONTEXT > 0 && CONTEXT <= u16::MAX as usize && CONTEXT % ALIGN == 0);
+                const _: () = assert!($digest <= $block);
                 const HASH: Hash = Hash {
                     context_bytes: CONTEXT as u16,
-                    block_bytes: $block,
                     digest_bytes: $digest,
                     init: $init,
                     update: $update,
                     finish: $final,
                 };
                 // Zeroed: PSA host contexts must start inactive.
-                let mut workspace = [ZERO; (CONTEXT + $block).div_ceil(ALIGN)];
-                hmac(&HASH, &mut workspace, key, input, out.as_mut_ptr());
+                let mut workspace = Workspace {
+                    align: [],
+                    bytes: [0; CONTEXT + $block],
+                };
+                hmac(&HASH, &mut workspace, key, input, out);
             }
         }
     };
