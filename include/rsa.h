@@ -73,6 +73,13 @@ int rsa_check_crt_with_scratch(const rsa_key_t *key, uint8_t *probe, size_t capa
 
 int rsa_sign_pkcs_v15(const rsa_key_t *key, const uint8_t *data, size_t len, uint8_t *sig);
 
+/**
+ * Decrypt and remove PKCS#1 v1.5 type-2 padding.
+ *
+ * On success, *olen is the message length. On every failure, *olen is zero and
+ * the complete modulus-width output buffer is wiped. invalid_padding is set
+ * only when the private operation succeeded but padding validation failed.
+ */
 int rsa_decrypt_pkcs_v15(const rsa_key_t *key, const uint8_t *in, size_t *olen, uint8_t *out, uint8_t *invalid_padding);
 
 #endif

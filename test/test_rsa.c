@@ -10,8 +10,8 @@
 
 static void test_rsa128_get_public(void **state) {
   (void)state;
-  uint8_t buf[16];
-  rsa_key_t key;
+  uint8_t buf[18] = {0};
+  rsa_key_t key = {0};
   uint8_t p[] = {0xe2, 0x06, 0x9b, 0x75, 0xe1, 0x96, 0x37, 0xbd};
   uint8_t q[] = {0x99, 0x84, 0x8e, 0xe6, 0x5d, 0x6c, 0xb8, 0xf9};
   uint8_t e[] = {0, 1, 0, 1};
@@ -21,16 +21,21 @@ static void test_rsa128_get_public(void **state) {
   memcpy(key.p, p, sizeof(p));
   memcpy(key.q, q, sizeof(q));
   memcpy(key.e, e, sizeof(e));
-  rsa_get_public_key(&key, buf);
+  assert_int_equal(rsa_get_public_key(&key, buf), 0);
   for (int i = 0; i != 16; ++i) {
     assert_int_equal(buf[i], expected[i]);
   }
+  key.nbits = 144;
+  memmove(key.p + 1, key.p, sizeof(p));
+  memmove(key.q + 1, key.q, sizeof(q));
+  key.p[0] = key.q[0] = 0;
+  assert_int_equal(rsa_get_public_key(&key, buf), -1);
 }
 
 static void test_rsa128_decrypt(void **state) {
   (void)state;
   uint8_t buf[16];
-  rsa_key_t key;
+  rsa_key_t key = {0};
   uint8_t p[] = {0xe2, 0x06, 0x9b, 0x75, 0xe1, 0x96, 0x37, 0xbd};
   uint8_t q[] = {0x99, 0x84, 0x8e, 0xe6, 0x5d, 0x6c, 0xb8, 0xf9};
   uint8_t e[] = {0, 1, 0, 1};
@@ -49,6 +54,8 @@ static void test_rsa128_decrypt(void **state) {
   memcpy(key.dp, dp, sizeof(dp));
   memcpy(key.dq, dq, sizeof(dq));
   memcpy(key.qinv, qinv, sizeof(qinv));
+  assert_int_equal(rsa_get_public_key(&key, buf), 0);
+  assert_int_equal(rsa_private(&key, buf, buf), -1);
   assert_int_equal(rsa_private(&key, cipher_text, buf), 0);
   for (int i = 0; i != 16; ++i) {
     assert_int_equal(buf[i], expected[i]);

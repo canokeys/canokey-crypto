@@ -18,8 +18,10 @@ int ml_kem_1024_keygen(uint8_t *ek, uint8_t *dk, const uint8_t seed[MLKEM1024_KE
 
 /*
  * All encapsulation and decapsulation calls return 0 on success. On error
- * they clear all 32 bytes of ss when non-NULL. FIPS 203 implicit rejection
- * succeeds and returns the rejection key.
+ * they clear all 32 bytes of ss when non-NULL. Encapsulation rejects public
+ * keys with 12-bit coefficients >= q. Expanded-key decapsulation checks the
+ * embedded H(ek); seed decapsulation uses the hash generated during expansion.
+ * FIPS 203 implicit rejection succeeds and returns the rejection key.
  */
 
 /* Deterministic encapsulation if coins is non-NULL; randomized otherwise. */

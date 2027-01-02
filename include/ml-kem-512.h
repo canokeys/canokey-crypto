@@ -35,8 +35,10 @@ int ml_kem_512_keygen_to_source(uint8_t *ek, int (*write_dk)(void *ctx, size_t o
 
 /*
  * All encapsulation and decapsulation calls return 0 on success. On error
- * they clear all 32 bytes of ss when non-NULL. FIPS 203 implicit rejection
- * succeeds and returns the rejection key.
+ * they clear all 32 bytes of ss when non-NULL. Encapsulation rejects public
+ * keys with 12-bit coefficients >= q. Expanded-key decapsulation checks the
+ * embedded H(ek); seed decapsulation uses the hash generated during expansion.
+ * FIPS 203 implicit rejection succeeds and returns the rejection key.
  */
 
 /* Deterministic encapsulation if coins is non-NULL; randomized otherwise. */

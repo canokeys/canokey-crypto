@@ -24,6 +24,8 @@ static int rsa_init_public_context(mbedtls_rsa_context *rsa, const rsa_key_t *ke
     return -1;
   }
 
+  if (mbedtls_mpi_bitlen(&rsa->MBEDTLS_PRIVATE(N)) != key->nbits) return -1;
+
   rsa->MBEDTLS_PRIVATE(len) = mbedtls_mpi_size(&rsa->MBEDTLS_PRIVATE(N));
   return mbedtls_rsa_check_pubkey(rsa) < 0 ? -1 : 0;
 }
@@ -220,10 +222,16 @@ int rsa_check_crt_with_scratch(const rsa_key_t *key, uint8_t *probe, size_t capa
 
 int rsa_decrypt_pkcs_v15(const rsa_key_t *key, const uint8_t *in, size_t *olen, uint8_t *out,
                          uint8_t *invalid_padding) {
+  const size_t width = key->nbits / 8;
+  *olen = 0;
   *invalid_padding = 0;
-  if (rsa_private(key, in, out) < 0) return -1;
-  const int len = pkcs1_v15_remove_padding(out, key->nbits / 8, out);
+  if (rsa_private(key, in, out) < 0) {
+    memzero(out, width);
+    return -1;
+  }
+  const int len = pkcs1_v15_remove_padding(out, width, out);
   if (len < 0) {
+    memzero(out, width);
     *invalid_padding = 1;
     return -1;
   }

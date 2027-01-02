@@ -289,7 +289,10 @@ int ecc_generate(key_type_t type, ecc_key_t *key) {
 }
 
 int ecc_sign(key_type_t type, const ecc_key_t *key, const uint8_t *data_or_digest, size_t len, uint8_t *sig) {
-  if (IS_SHORT_WEIERSTRASS(type)) return K__short_weierstrass_sign(type, key, data_or_digest, len, sig);
+  if (IS_SHORT_WEIERSTRASS(type)) {
+    if (type == SECP521R1 ? len == 0 || len > PRIVATE_KEY_LENGTH[type] : len != PRIVATE_KEY_LENGTH[type]) return -1;
+    return K__short_weierstrass_sign(type, key, data_or_digest, len, sig);
+  }
   if (type == ED448) return K__ed448_sign(sig, key->pri, key->pub, data_or_digest, len);
   if (type != ED25519) return -1;
   K__ed25519_signature sig_buf;
@@ -403,7 +406,9 @@ int32_t ecc_sign_bytes(uint8_t alg, ecc_key_t *key, size_t material_bytes, const
                        uint8_t *out, size_t capacity) {
   if (alg >= KEY_TYPE_PKC_END || material_bytes < sizeof(*key) || capacity < SIGNATURE_LENGTH[alg]) return -1;
   if (alg == ED25519 || alg == ED448) return eddsa_message_sign(alg, key, input, length, out);
-  if (!IS_SHORT_WEIERSTRASS(alg) || length != PRIVATE_KEY_LENGTH[alg]) return -1;
+  if (!IS_SHORT_WEIERSTRASS(alg) ||
+      (alg == SECP521R1 ? length == 0 || length > PRIVATE_KEY_LENGTH[alg] : length != PRIVATE_KEY_LENGTH[alg]))
+    return -1;
   enum { SCRATCH_OFFSET = (sizeof(ecc_key_t) + sizeof(uint32_t) - 1) & ~(sizeof(uint32_t) - 1) };
   int status;
   if (material_bytes == sizeof(*key)) {
@@ -624,11 +629,7 @@ __attribute__((weak)) int K__short_weierstrass_sign(key_type_t type, const ecc_k
 
   mbedtls_ecp_group_load(&grp, grp_id[type]);
   mbedtls_mpi_read_binary(&d, key->pri, PRIVATE_KEY_LENGTH[type]);
-  if (type == SECP521R1) {
-    mbedtls_ecdsa_sign(&grp, &r, &s, &d, data_or_digest + 1, PRIVATE_KEY_LENGTH[type] - 1, mbedtls_rnd, NULL);
-  } else {
-    mbedtls_ecdsa_sign(&grp, &r, &s, &d, data_or_digest, PRIVATE_KEY_LENGTH[type], mbedtls_rnd, NULL);
-  }
+  mbedtls_ecdsa_sign(&grp, &r, &s, &d, data_or_digest, len, mbedtls_rnd, NULL);
   mbedtls_mpi_write_binary(&r, sig, PRIVATE_KEY_LENGTH[type]);
   mbedtls_mpi_write_binary(&s, sig + PRIVATE_KEY_LENGTH[type], PRIVATE_KEY_LENGTH[type]);
 
